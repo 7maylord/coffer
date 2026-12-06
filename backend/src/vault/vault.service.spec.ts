@@ -171,6 +171,28 @@ describe('VaultService.bind: only the real owner can attach their own vault', ()
   });
 });
 
+describe('bindingMessage', () => {
+  it('is the exact text the frontend asks the owner to sign (frontend/tests/vault.test.ts pins the same literal)', () => {
+    const org = `0x${'ab'.repeat(32)}` as const;
+    expect(
+      bindingMessage({
+        organizationCommitment: org,
+        vaultAddress: VAULT,
+        chainId: 11142220,
+        factoryAddress: FACTORY,
+      }),
+    ).toBe(
+      [
+        'Coffer vault binding',
+        `organization: ${org}`,
+        `vault: ${VAULT}`,
+        'chain: 11142220',
+        `factory: ${FACTORY}`,
+      ].join('\n'),
+    );
+  });
+});
+
 describe('VaultService responses', () => {
   it('serializes to JSON once a vault is bound (block numbers are bigint internally)', async () => {
     const { service, store } = setup();
