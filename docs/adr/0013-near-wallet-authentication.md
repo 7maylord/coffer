@@ -2,7 +2,7 @@
 
 Date: 2026-11-01
 
-Status: accepted; local implementation complete, live-wallet evidence pending.
+Status: superseded by ADR-0021 (Privy login) on 2026-12-06.
 
 Related: ADR-001/002/004; COF-601; F-01; FR-ID-001–004; T-ID-01–08;
 Gate G0.
