@@ -36,6 +36,17 @@ mainnet with `PayVault` and `InvoiceBook`. Coffer derives its vault from them.
    rebroadcast; reconciliation reads `bills(id)`. The ledger posts only from a
    finalized `Autopaid`/`Approved` event matching vault, bill, payee and amount.
 6. Weekly cap uses a fixed 7-day window (Syncly's design), not a rolling one.
+7. **Vault cash reaches the ledger before payments leave it.** Before posting
+   a bill paid at block B, the processor syncs the vault's token transfers up
+   to B: the opening balance at binding (today's balance minus later net
+   transfers, so no archive node is needed), owner deposits as `VAULT_FUNDING`
+   equity, and withdrawals reversing it. Bill payments are skipped by the sync
+   because each bill posts its own journal. Every journal is idempotent by
+   reference.
+8. **Coffer policy is an extra gate, not a second allowlist to trust.** A bill
+   autopays only if the active policy returns `ALLOW` for its recipient
+   commitment `sha256("coffer:recipient:v1\neip155:<chainId>:<address>")`.
+   Anything else becomes an on-chain proposal for the owner, never a block.
 
 ## Consequences
 
@@ -44,5 +55,12 @@ mainnet with `PayVault` and `InvoiceBook`. Coffer derives its vault from them.
   weekly cap. Per-organization keys in a KMS are required before mainnet.
 - NEAR code stays in place until slice 2 removes it (auth moves to SIWE).
 - No protocol fee is charged.
+- An autopay-eligible payee must be allowed in two places: on-chain
+  (`setPayee`) and in the active Coffer policy's recipient commitments. This is
+  deliberate defense in depth but adds friction; revisit once owners use it.
+- Nonces come from the node's pending count, so only one processor instance
+  may run. A nonce manager is needed before scaling out.
+- The agent pays gas in CELO; paying gas in USDC (Celo fee abstraction) is
+  not implemented.
 - Token and fee-currency addresses must be taken from docs.celo.org and
   Circle's official address list at deploy time, never from memory.
