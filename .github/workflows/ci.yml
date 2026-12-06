@@ -69,9 +69,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          submodules: true
+          persist-credentials: false
       # The vault integration test deploys the Solidity contracts to a local anvil chain.
-      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
           version: v1.5.1
       - uses: pnpm/action-setup@v4
@@ -121,8 +122,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
-      - uses: foundry-rs/foundry-toolchain@v1
+          submodules: true
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
           version: v1.5.1
       - run: forge fmt --root contracts/evm --check
