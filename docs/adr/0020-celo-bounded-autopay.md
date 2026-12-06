@@ -4,7 +4,7 @@
 - **Date:** 2026-12-05
 - **Requirements:** FR-AGT-*, FR-PAY-004/005/006, FR-AUD-001
 - **Supersedes (in later slices):** ADR-0003, ADR-0013, ADR-0017, ADR-0018, ADR-0019 — NEAR is being dropped
-- **Gate:** local and anvil evidence only; no testnet or mainnet deployment is implied
+- **Gate:** anvil evidence plus a Celo Sepolia (testnet) deployment; no mainnet deployment is implied
 
 ## Context
 
@@ -47,6 +47,17 @@ mainnet with `PayVault` and `InvoiceBook`. Coffer derives its vault from them.
    autopays only if the active policy returns `ALLOW` for its recipient
    commitment `sha256("coffer:recipient:v1\neip155:<chainId>:<address>")`.
    Anything else becomes an on-chain proposal for the owner, never a block.
+9. **Invoices the business is paid on live in the same vault.** The agent (or
+   owner) books an issued invoice with its exact amount and a document hash,
+   `sha256("coffer:invoice-doc:v1\n" + canonical JSON)` of number, customer,
+   lines, currency, total, due date and vault. Anyone may pay it, once, for
+   exactly that amount, and the money can only land in the vault: there is no
+   payee field to redirect. Voided or expired invoices are cancelled on chain.
+   The ledger posts `VAULT_CASH` / `INVOICE_RECEIPTS` only from a finalized
+   `InvoicePaid` event, and the cash sync skips those transfers so a customer
+   payment is never also counted as owner funding. (Moved into slice 1 on
+   2026-12-06; derived from Syncly's `InvoiceBook`, without its booker
+   allowlist, global owner or fee.)
 
 ## Consequences
 
@@ -64,3 +75,9 @@ mainnet with `PayVault` and `InvoiceBook`. Coffer derives its vault from them.
   not implemented.
 - Token and fee-currency addresses must be taken from docs.celo.org and
   Circle's official address list at deploy time, never from memory.
+- **Deployed to Celo Sepolia on 2026-12-06:** factory
+  `0x82cE012544F85E33930C5272bdeAE76736A8F22b`, USDC
+  `0x01C5C0122039549AD1493B8220cABEdD739BC44E`. Evidence and transaction
+  hashes are in `docs/provider-matrix.md`.
+- Open invoices are re-checked with one status read each per 15-second sweep;
+  switch to a cursor over `InvoicePaid` logs when there are hundreds.
