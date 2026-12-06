@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { importSPKI, jwtVerify, type CryptoKey } from 'jose';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { z } from 'zod';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
 
@@ -33,7 +33,8 @@ const privyIssuer = 'privy.io';
 
 @Injectable()
 export class PrivyTokenVerifier {
-  private key: Promise<CryptoKey> | null = null;
+  // Fetched from Privy, cached, and refetched when a token names an unknown key (rotation).
+  private keys: ReturnType<typeof createRemoteJWKSet> | null = null;
 
   constructor(
     @Inject(APP_ENVIRONMENT) private readonly environment: AppEnvironment,
@@ -44,10 +45,14 @@ export class PrivyTokenVerifier {
     identityToken: string,
   ): Promise<PrivyIdentity> {
     const appId = this.environment.PRIVY_APP_ID;
-    const pem = this.environment.PRIVY_VERIFICATION_KEY;
-    if (!appId || !pem) throw new PrivyNotConfigured();
-    this.key ??= importSPKI(pem.replace(/\\n/g, '\n'), 'ES256');
-    const key = await this.key;
+    if (!appId) throw new PrivyNotConfigured();
+    this.keys ??= createRemoteJWKSet(
+      new URL(
+        this.environment.PRIVY_JWKS_URL ??
+          `https://auth.privy.io/api/v1/apps/${encodeURIComponent(appId)}/jwks.json`,
+      ),
+    );
+    const key = this.keys;
     const options = {
       algorithms: ['ES256'],
       issuer: privyIssuer,

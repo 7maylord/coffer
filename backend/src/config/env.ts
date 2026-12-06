@@ -113,8 +113,11 @@ const envSchema = z
         .optional(),
     ),
     PRIVY_APP_ID: optionalSecret,
-    // Public ES256 key (PEM, \n-escaped allowed) from Privy dashboard → App settings.
-    PRIVY_VERIFICATION_KEY: optionalSecret,
+    // Defaults to Privy's per-app JWKS endpoint; override only for tests.
+    PRIVY_JWKS_URL: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      serviceUrl(['https:', 'http:']).optional(),
+    ),
     NEAR_NETWORK: z.literal('testnet').default('testnet'),
     NEAR_RPC_URL: serviceUrl(['https:']).default(
       'https://test.rpc.fastnear.com',

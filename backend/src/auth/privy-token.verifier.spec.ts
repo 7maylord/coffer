@@ -1,4 +1,6 @@
-import { exportSPKI, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose';
 import { parseEnvironment } from '../config/env.js';
 import {
   PrivyNotConfigured,
@@ -21,21 +23,35 @@ const b64 = (value: object) =>
 
 describe('PrivyTokenVerifier', () => {
   let privateKey: CryptoKey;
-  let publicPem: string;
+  let publicJwk: string;
   let verifier: PrivyTokenVerifier;
+  let jwks: Server;
 
   beforeAll(async () => {
     const pair = await generateKeyPair('ES256');
     privateKey = pair.privateKey;
-    publicPem = await exportSPKI(pair.publicKey);
+    const jwk = {
+      ...(await exportJWK(pair.publicKey)),
+      alg: 'ES256',
+      use: 'sig',
+    };
+    publicJwk = JSON.stringify(jwk);
+    // Stands in for Privy's per-app JWKS endpoint, so the real fetch path runs.
+    jwks = createServer((_request, response) => {
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify({ keys: [jwk] }));
+    });
+    await new Promise<void>((resolve) => jwks.listen(0, '127.0.0.1', resolve));
+    const { port } = jwks.address() as AddressInfo;
     verifier = new PrivyTokenVerifier(
       parseEnvironment({
         PRIVY_APP_ID: APP_ID,
-        // As pasted into .env on one line.
-        PRIVY_VERIFICATION_KEY: publicPem.replace(/\n/g, '\\n'),
+        PRIVY_JWKS_URL: `http://127.0.0.1:${port}/jwks.json`,
       }),
     );
   });
+
+  afterAll(() => new Promise((resolve) => jwks.close(resolve)));
 
   function token(
     claims: Record<string, unknown> = {},
@@ -74,6 +90,20 @@ describe('PrivyTokenVerifier', () => {
     ).rejects.toBeInstanceOf(PrivyTokenRejected);
   });
 
+  it('rejects a well-formed token signed by a key Privy does not publish', async () => {
+    const stranger = await generateKeyPair('ES256');
+    const forged = await new SignJWT({})
+      .setProtectedHeader({ alg: 'ES256' })
+      .setSubject(DID)
+      .setIssuer('privy.io')
+      .setAudience(APP_ID)
+      .setExpirationTime('1h')
+      .sign(stranger.privateKey);
+    await expect(
+      verifier.verify(forged, await identity()),
+    ).rejects.toBeInstanceOf(PrivyTokenRejected);
+  });
+
   it('rejects an unsigned alg:none token', async () => {
     const unsigned = `${b64({ alg: 'none' })}.${b64({
       sub: DID,
@@ -93,7 +123,7 @@ describe('PrivyTokenVerifier', () => {
       .setIssuer('privy.io')
       .setAudience(APP_ID)
       .setExpirationTime('1h')
-      .sign(new TextEncoder().encode(publicPem));
+      .sign(new TextEncoder().encode(publicJwk));
     await expect(
       verifier.verify(forged, await identity()),
     ).rejects.toBeInstanceOf(PrivyTokenRejected);

@@ -18,8 +18,10 @@ Google, GitHub or an EVM wallet (MiniPay, MetaMask).
 
 1. **Privy is the identity provider; the API verifies it.** After a Privy
    login the browser sends its Privy access token and identity token to
-   `POST /v1/auth/privy`. The API verifies both with Privy's public
-   verification key: ES256 only, issuer `privy.io`, audience = the Privy app
+   `POST /v1/auth/privy`. The API verifies both against the public keys at
+   Privy's per-app JWKS endpoint
+   (`https://auth.privy.io/api/v1/apps/<app-id>/jwks.json`, cached and
+   refetched on key rotation): ES256 only, issuer `privy.io`, audience = the Privy app
    id, not expired, and the same subject in both. No Privy app secret is used.
 2. **The Coffer session is unchanged.** On success the API issues its own
    HttpOnly, SameSite=Strict session cookie and CSRF token (ADR-0013's session
@@ -45,5 +47,5 @@ Google, GitHub or an EVM wallet (MiniPay, MetaMask).
   and are not linked automatically, because matching by name would allow
   account takeover.
 - Privy's dashboard must return user data in identity tokens, and the API
-  needs `PRIVY_APP_ID` and `PRIVY_VERIFICATION_KEY`; without them the login
-  route fails closed with 503.
+  needs `PRIVY_APP_ID`; without it the login route fails closed with 503.
+  `PRIVY_JWKS_URL` overrides the JWKS endpoint for tests only.
