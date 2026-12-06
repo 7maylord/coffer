@@ -18,6 +18,9 @@ const apiOrigin = apiUrl.origin;
 module.exports = {
   reactStrictMode: true,
   devIndicators: false,
+  // You deleted AGENTS.md; stop next dev from recreating it.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
   async rewrites() {
     return [
