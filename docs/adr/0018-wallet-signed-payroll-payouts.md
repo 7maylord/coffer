@@ -1,6 +1,6 @@
 # ADR-0018: Wallet-signed payroll payouts with independent reconciliation
 
-- Status: accepted for the gated testnet slice
+- Status: superseded by ADR-0022 (remove NEAR) on 2026-12-07
 - Date: 2026-11-09
 - Related: COF-501, FR-PAY-004-007, FR-PRV-003, FR-AUD-001, T-PAY-04/05/10/11, Gates G3-G4
 

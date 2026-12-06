@@ -1,6 +1,6 @@
 # ADR-0017: Immutable-hash policy instance factory
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0022 (remove NEAR) on 2026-12-07
 - **Date:** 2026-11-06
 - **Requirements:** FR-ID-002/003, FR-POL-001–003, FR-APR-001/002, FR-AUD-001/002, COF-301/302
 - **Gate:** C-10 local evidence; G3/G4 remain incomplete

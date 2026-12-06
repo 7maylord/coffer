@@ -1,6 +1,6 @@
 # ADR-0003: Direct NEAR testnet fallback when 1Click is unavailable
 
-- Status: accepted
+- Status: superseded by ADR-0022 (remove NEAR) on 2026-12-07
 - Date: 2026-10-28
 - Related: ADR-002, ADR-003, FR-PAY-001 through FR-PAY-007, COF-202 through COF-205, T-PAY-01 through T-PAY-12, Gates G2-G3
 

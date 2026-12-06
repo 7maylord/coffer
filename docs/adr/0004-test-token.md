@@ -1,6 +1,6 @@
 # ADR-0004: Separate test-only NEP-141 settlement asset
 
-- Status: accepted
+- Status: superseded by ADR-0022 (remove NEAR) on 2026-12-07
 - Date: 2026-10-28
 - Related: FR-PAY-003, FR-PAY-007, FR-TRE-001 through FR-TRE-003, COF-102, COF-203, T-FT-01 through T-FT-08, T-LED-05, T-PAY-01 through T-PAY-12, Gate G3
 
