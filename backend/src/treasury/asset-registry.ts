@@ -1,8 +1,4 @@
-export type SettlementAdapterId =
-  | 'mock'
-  | 'near-testnet'
-  | 'near-intents'
-  | 'celo-vault';
+export type SettlementAdapterId = 'mock' | 'celo-vault';
 export type AssetEnvironment = 'mock' | 'testnet' | 'mainnet';
 export type AssetKind = 'native' | 'token';
 
@@ -16,7 +12,7 @@ export interface AssetDefinition {
   kind: AssetKind;
   tokenContract?: string;
   testOnly: boolean;
-  discoverySource: 'static' | 'verified-contract' | 'provider';
+  discoverySource: 'static' | 'verified-contract';
 }
 
 const staticAssets: readonly AssetDefinition[] = [
@@ -32,24 +28,13 @@ const staticAssets: readonly AssetDefinition[] = [
     discoverySource: 'static',
   },
   {
-    assetId: 'mock:near:usdc',
+    assetId: 'mock:celo:usdc',
     adapter: 'mock',
     environment: 'mock',
-    network: 'near-like',
+    network: 'celo-like',
     symbol: 'USDC',
     decimals: 6,
     kind: 'token',
-    testOnly: true,
-    discoverySource: 'static',
-  },
-  {
-    assetId: 'near:testnet:native',
-    adapter: 'near-testnet',
-    environment: 'testnet',
-    network: 'near-testnet',
-    symbol: 'NEAR',
-    decimals: 24,
-    kind: 'native',
     testOnly: true,
     discoverySource: 'static',
   },
@@ -69,30 +54,6 @@ export class AssetRegistry {
   require(assetId: string): AssetDefinition {
     const asset = this.assets.get(assetId);
     if (!asset) throw new AssetRegistryError('Unknown canonical asset');
-    return { ...asset };
-  }
-
-  registerVerifiedTestToken(contractAccountId: string): AssetDefinition {
-    if (
-      contractAccountId.length < 2 ||
-      contractAccountId.length > 64 ||
-      !/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/.test(contractAccountId)
-    ) {
-      throw new AssetRegistryError('Invalid NEAR test token contract account');
-    }
-    const asset: AssetDefinition = {
-      assetId: `near:testnet:nep141:${contractAccountId}`,
-      adapter: 'near-testnet',
-      environment: 'testnet',
-      network: 'near-testnet',
-      symbol: 'ctUSD',
-      decimals: 6,
-      kind: 'token',
-      tokenContract: contractAccountId,
-      testOnly: true,
-      discoverySource: 'verified-contract',
-    };
-    this.add(asset);
     return { ...asset };
   }
 
@@ -129,23 +90,6 @@ export class AssetRegistry {
     };
     this.add(asset);
     return { ...asset };
-  }
-
-  registerProviderAsset(asset: AssetDefinition): void {
-    const validEnvironment =
-      (asset.environment === 'mainnet' && !asset.testOnly) ||
-      (asset.environment === 'testnet' && asset.testOnly);
-    if (
-      asset.adapter !== 'near-intents' ||
-      !validEnvironment ||
-      asset.discoverySource !== 'provider' ||
-      asset.decimals < 0 ||
-      asset.decimals > 77 ||
-      !Number.isInteger(asset.decimals)
-    ) {
-      throw new AssetRegistryError('Invalid provider-discovered asset');
-    }
-    this.add(asset);
   }
 
   assertAdapter(

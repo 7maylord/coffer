@@ -18,8 +18,8 @@ import type { SettlementOperations } from '../settlement/settlement.store.js';
 
 const body = {
   invoiceNumber: 'INV-001',
-  currency: 'mock:near:usdc',
-  payeeDestination: 'merchant.near',
+  currency: 'mock:celo:usdc',
+  payeeDestination: 'merchant.celo',
   customer: { displayName: 'Customer', email: 'customer@example.test' },
   lineItems: [{ description: 'Service', amountAtomic: '1000' }],
   metadata: {},
@@ -41,7 +41,7 @@ describe('InvoiceController', () => {
   const settlement = {
     supportedAssets: vi.fn(() => [
       { id: 'mock:base:usdc', chain: 'base-mock', decimals: 6 },
-      { id: 'mock:near:usdc', chain: 'near-mock', decimals: 6 },
+      { id: 'mock:celo:usdc', chain: 'celo-mock', decimals: 6 },
     ]),
     createQuote: vi.fn(),
     initiate: vi.fn(),
@@ -164,20 +164,20 @@ describe('InvoiceController', () => {
     vi.mocked(service.publicPaymentContext).mockResolvedValueOnce({
       id: '22222222-2222-4222-8222-222222222222',
       organizationId: '11111111-1111-4111-8111-111111111111',
-      currency: 'mock:near:usdc',
+      currency: 'mock:celo:usdc',
       outstandingAmountAtomic: '12500000',
-      payeeDestination: 'merchant.near',
+      payeeDestination: 'merchant.celo',
     } as never);
     vi.mocked(settlement.createQuote).mockResolvedValueOnce({
       id: '33333333-3333-4333-8333-333333333333',
       organizationId: '11111111-1111-4111-8111-111111111111',
       invoiceId: '22222222-2222-4222-8222-222222222222',
       sourceAssetId: 'mock:base:usdc',
-      destinationAssetId: 'mock:near:usdc',
+      destinationAssetId: 'mock:celo:usdc',
       amountAtomic: '12500000',
       expectedAmountAtomic: '12500000',
-      recipient: 'merchant.near',
-      refundTo: 'payer.near',
+      recipient: 'merchant.celo',
+      refundTo: 'payer.celo',
       slippageBps: 50,
       confidentiality: 'none',
       scenario: 'success',
@@ -188,7 +188,7 @@ describe('InvoiceController', () => {
 
     const quote = await publicController.createQuote('a'.repeat(43), {
       sourceAssetId: 'mock:base:usdc',
-      refundTo: 'payer.near',
+      refundTo: 'payer.celo',
       slippageBps: 50,
       scenario: 'success',
     });
@@ -198,8 +198,8 @@ describe('InvoiceController', () => {
       expect.objectContaining({
         invoiceId: '22222222-2222-4222-8222-222222222222',
         amountAtomic: '12500000',
-        destinationAssetId: 'mock:near:usdc',
-        recipient: 'merchant.near',
+        destinationAssetId: 'mock:celo:usdc',
+        recipient: 'merchant.celo',
       }),
     );
     expect(quote).not.toHaveProperty('organizationId');

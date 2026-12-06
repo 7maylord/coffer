@@ -69,10 +69,10 @@ describe('B-10 audit and operator persistence invariants', () => {
 
     const quote = await settlement.createQuote(organizationId, {
       sourceAssetId: 'mock:base:usdc',
-      destinationAssetId: 'mock:near:usdc',
+      destinationAssetId: 'mock:celo:usdc',
       amountAtomic: '1000000',
-      recipient: 'synthetic-merchant.near',
-      refundTo: 'synthetic-payer.near',
+      recipient: 'synthetic-merchant.celo',
+      refundTo: 'synthetic-payer.celo',
       slippageBps: 50,
       confidentiality: 'none',
       scenario: 'unknown',

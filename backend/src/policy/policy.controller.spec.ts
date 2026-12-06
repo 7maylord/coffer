@@ -30,8 +30,8 @@ describe('PolicyController', () => {
   const request = { [AUTH_PRINCIPAL]: principal } as AuthenticatedRequest;
   const body = {
     proposalType: 'invoice_payment',
-    chainId: 'near:testnet',
-    assetId: 'mock:near:usdc',
+    chainId: 'eip155:11142220',
+    assetId: 'mock:celo:usdc',
     amountAtomic: '101',
     authorizedMaxAtomic: '101',
     recipientCommitment: 'a'.repeat(64),

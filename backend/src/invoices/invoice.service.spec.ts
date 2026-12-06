@@ -14,11 +14,11 @@ const view: InvoiceView = {
   invoiceNumber: 'INV-001',
   status: 'DRAFT',
   paymentState: 'UNPAID',
-  currency: 'mock:near:usdc',
+  currency: 'mock:celo:usdc',
   totalAmountAtomic: '3',
   verifiedReceivedAtomic: '0',
   outstandingAmountAtomic: '3',
-  payeeDestination: 'merchant.near',
+  payeeDestination: 'merchant.celo',
   customer: { displayName: 'Private Customer', email: 'private@example.test' },
   lineItems: [{ description: 'Service', amountAtomic: '3' }],
   metadata: { privateReference: 'secret-reference' },
@@ -52,8 +52,8 @@ describe('InvoiceService', () => {
     vi.mocked(store.create).mockResolvedValueOnce(view);
     const result = await service.create('org_1', 'user_1', {
       invoiceNumber: 'INV-001',
-      currency: 'mock:near:usdc',
-      payeeDestination: 'merchant.near',
+      currency: 'mock:celo:usdc',
+      payeeDestination: 'merchant.celo',
       customer: view.customer,
       lineItems: [
         { description: 'A', amountAtomic: '9007199254740993' },
@@ -85,7 +85,7 @@ describe('InvoiceService', () => {
       service.create('org_1', 'user_1', {
         invoiceNumber: 'INV-001',
         currency: 'USDC',
-        payeeDestination: 'merchant.near',
+        payeeDestination: 'merchant.celo',
         customer: view.customer,
         lineItems: view.lineItems,
         metadata: {},
@@ -96,7 +96,7 @@ describe('InvoiceService', () => {
       service.create('org_1', 'user_1', {
         invoiceNumber: 'INV-001',
         currency: view.currency,
-        payeeDestination: 'merchant.near',
+        payeeDestination: 'merchant.celo',
         customer: view.customer,
         lineItems: view.lineItems,
         metadata: {},

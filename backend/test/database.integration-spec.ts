@@ -59,7 +59,7 @@ describe('database invariants', () => {
         currency: 'MOCK_USDC',
         totalAmountAtomic: amountAtomic,
         publicTokenHash: `hash-${suffix}`,
-        payeeDestination: 'merchant.near',
+        payeeDestination: 'merchant.celo',
         customer: { displayName: 'Synthetic customer' },
         lineItems: [{ description: 'Synthetic service', amountAtomic }],
         metadata: {},

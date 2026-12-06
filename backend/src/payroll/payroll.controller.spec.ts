@@ -199,7 +199,7 @@ describe('PayrollController', () => {
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
 
     payroll.reconcilePayoutItem.mockRejectedValueOnce(
-      new ProviderAdapterError('TRANSFER_EVIDENCE_MISMATCH', 'fixture'),
+      new ProviderAdapterError('PROVIDER_RESPONSE_INVALID', 'fixture'),
     );
     await expect(
       controller.reconcilePayoutItem(

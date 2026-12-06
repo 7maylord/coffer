@@ -77,11 +77,6 @@ describe('generated OpenAPI', () => {
       '/v1/orgs/{orgId}/proposals/{proposalId}/approvals',
       '/v1/orgs/{orgId}/proposals/{proposalId}/revisions',
       '/v1/orgs/{orgId}/proposals/{proposalId}/verify',
-      '/v1/orgs/{orgId}/settlement/intents/dry-quote',
-      '/v1/orgs/{orgId}/settlement/intents/swaps',
-      '/v1/orgs/{orgId}/settlement/intents/swaps/{swapId}',
-      '/v1/orgs/{orgId}/settlement/intents/swaps/{swapId}/deposit-evidence',
-      '/v1/orgs/{orgId}/settlement/intents/swaps/{swapId}/poll',
       '/v1/orgs/{orgId}/treasury',
       '/v1/orgs/{orgId}/treasury/policy',
       '/v1/orgs/{orgId}/treasury/split-proposals',
@@ -100,8 +95,6 @@ describe('generated OpenAPI', () => {
       '/v1/orgs/{orgId}/vault/payees',
       '/v1/orgs/{orgId}/vault/payees/{payeeId}/confirm-address',
       '/v1/public/invoices/{publicToken}',
-      '/v1/public/invoices/{publicToken}/near-testnet/payments',
-      '/v1/public/invoices/{publicToken}/near-testnet/payments/{paymentId}/evidence',
       '/v1/public/invoices/{publicToken}/payments',
       '/v1/public/invoices/{publicToken}/payments/{paymentId}',
       '/v1/public/invoices/{publicToken}/payments/{paymentId}/poll',
@@ -109,7 +102,6 @@ describe('generated OpenAPI', () => {
       '/v1/public/invoices/{publicToken}/settlement/assets',
       '/v1/public/invoices/{publicToken}/vault',
       '/v1/settlement/assets',
-      '/v1/settlement/intents/assets',
     ]);
     expect(document.paths['/v1/orgs/{orgId}/payments']?.post?.operationId).toBe(
       'Settlement.initiate',
@@ -165,12 +157,6 @@ describe('generated OpenAPI', () => {
     );
     expect(JSON.stringify(treasurySplit?.responses)).toContain(
       'instructionDigest',
-    );
-    const intentsSwap =
-      document.paths['/v1/orgs/{orgId}/settlement/intents/swaps']?.post;
-    expect(JSON.stringify(intentsSwap?.requestBody)).toContain('amountAtomic');
-    expect(JSON.stringify(intentsSwap?.responses)).toContain(
-      'settlementCredited',
     );
   });
 });

@@ -19,7 +19,7 @@ export const MOCK_SETTLEMENT_OPTIONS = Symbol('MOCK_SETTLEMENT_OPTIONS');
 
 const assets = [
   { id: 'mock:base:usdc', chain: 'base-mock', decimals: 6 },
-  { id: 'mock:near:usdc', chain: 'near-mock', decimals: 6 },
+  { id: 'mock:celo:usdc', chain: 'celo-mock', decimals: 6 },
 ] as const;
 
 export const mockScenarioStatuses: Record<
@@ -62,19 +62,6 @@ export class MockSettlementAdapter implements SettlementAdapter {
     { requestDigest: string; attemptId: string }
   >();
 
-  prepareInvoiceTransfer(): never {
-    throw new SettlementError(
-      'UNSUPPORTED_ROUTE',
-      'Direct invoice transfers require the NEAR adapter',
-    );
-  }
-
-  submitInvoiceTransfer(): never {
-    throw new SettlementError(
-      'UNSUPPORTED_ROUTE',
-      'Direct invoice transfers require the NEAR adapter',
-    );
-  }
   private readonly observedEvents = new Set<string>();
 
   constructor(

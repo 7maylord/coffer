@@ -9,15 +9,10 @@ describe('environment safety', () => {
     { API_PORT: '1.5' },
     { DATABASE_URL: 'https://example.test' },
     { REDIS_URL: 'file:///tmp/private' },
-    { NEAR_NETWORK: 'mainnet' },
     { STRICT_TEE_ATTESTATION: 'false' },
     { FEATURE_PRIVATE_AI: 'true' },
-    { FEATURE_NATIVE_POLICY_CONTRACT: 'true' },
     { FEATURE_PAYROLL_BATCH_PAYOUT: 'true' },
     { FEATURE_MULTI_TENANT_BILLING: 'true' },
-    { NEAR_TESTNET_TRANSFERS_ENABLED: 'true' },
-    { NEAR_INTENTS_WET_QUOTES_ENABLED: 'true' },
-    { FEATURE_CONFIDENTIAL_SWAPS: 'true' },
   ])('rejects unsupported or unsafe configuration: %o', (input) => {
     expect(() => parseEnvironment(input)).toThrow('Invalid configuration:');
   });
@@ -56,23 +51,11 @@ describe('environment safety', () => {
     );
   });
 
-  it('requires the reviewed factory, provisioner and policy hashes together', () => {
+  it('ignores removed NEAR settings instead of failing to boot', () => {
+    // Old .env files must not take the API down after ADR-0022.
     expect(() =>
-      parseEnvironment({
-        NEAR_POLICY_FACTORY_ACCOUNT_ID: 'factory.olymight.testnet',
-      }),
-    ).toThrow('Invalid configuration: NEAR_POLICY_FACTORY_ACCOUNT_ID');
-    expect(
-      parseEnvironment({
-        NEAR_POLICY_FACTORY_ACCOUNT_ID: 'factory.olymight.testnet',
-        NEAR_POLICY_FACTORY_CODE_HASH:
-          'DpSNraj7RMxNiJiTY7zPA3NfoC9Qx3MWgiERgBG5gM5A',
-        NEAR_POLICY_PROVISIONER_ACCOUNT_ID: 'olymight.testnet',
-        NEAR_POLICY_CODE_HASH: 'EtQLEkEdF82iifMe68RdFBYC4YWPh3oGMskuM2w7AhJj',
-      }),
-    ).toMatchObject({
-      NEAR_POLICY_FACTORY_ACCOUNT_ID: 'factory.olymight.testnet',
-    });
+      parseEnvironment({ NEAR_NETWORK: 'testnet', NEAR_RPC_URL: 'x' }),
+    ).not.toThrow();
   });
 
   it('fails closed when live transfers are enabled in mock mode', () => {
@@ -82,16 +65,6 @@ describe('environment safety', () => {
         LIVE_TRANSFERS_ENABLED: 'true',
       }),
     ).toThrow();
-  });
-
-  it('allows read-only Intents discovery and dry quotes without a live gate', () => {
-    expect(
-      parseEnvironment({ NEAR_INTENTS_DRY_QUOTES_ENABLED: 'true' }),
-    ).toMatchObject({
-      LIVE_TRANSFERS_ENABLED: false,
-      NEAR_INTENTS_DRY_QUOTES_ENABLED: true,
-      NEAR_INTENTS_WET_QUOTES_ENABLED: false,
-    });
   });
 
   it('allows payroll payout only with the live Celo vault config on Celo Sepolia', () => {
@@ -112,39 +85,6 @@ describe('environment safety', () => {
     expect(() => parseEnvironment({ ...celo, CELO_CHAIN_ID: '42220' })).toThrow(
       'FEATURE_PAYROLL_BATCH_PAYOUT',
     );
-  });
-
-  it('pins Tidepool to its public origin and keeps wet quotes explicitly gated', () => {
-    expect(
-      parseEnvironment({
-        NEAR_INTENTS_PROVIDER: 'tidepool',
-        NEAR_INTENTS_API_URL: 'https://www.usetidepool.tech',
-        NEAR_INTENTS_DRY_QUOTES_ENABLED: 'true',
-      }),
-    ).toMatchObject({
-      NEAR_INTENTS_PROVIDER: 'tidepool',
-      NEAR_INTENTS_DRY_QUOTES_ENABLED: true,
-      NEAR_INTENTS_WET_QUOTES_ENABLED: false,
-    });
-    expect(() =>
-      parseEnvironment({
-        NEAR_INTENTS_PROVIDER: 'tidepool',
-        NEAR_INTENTS_API_URL: 'https://example.test',
-      }),
-    ).toThrow('Invalid configuration: NEAR_INTENTS_API_URL');
-    expect(
-      parseEnvironment({
-        NEAR_INTENTS_PROVIDER: 'tidepool',
-        NEAR_INTENTS_API_URL: 'https://www.usetidepool.tech',
-        NEAR_INTENTS_DRY_QUOTES_ENABLED: 'true',
-        NEAR_INTENTS_WET_QUOTES_ENABLED: 'true',
-        LIVE_TRANSFERS_ENABLED: 'true',
-      }),
-    ).toMatchObject({
-      NEAR_INTENTS_PROVIDER: 'tidepool',
-      NEAR_INTENTS_WET_QUOTES_ENABLED: true,
-      LIVE_TRANSFERS_ENABLED: true,
-    });
   });
 
   it('keeps mock automation explicit and requires credentials for NEAR AI', () => {
@@ -197,51 +137,13 @@ describe('environment safety', () => {
     ).toThrow('Invalid configuration: NEAR_AI_ALLOWED_DEPLOYMENT_DIGESTS');
   });
 
-  it('requires both adapter and global gates for wet or testnet transfers', () => {
-    expect(
-      parseEnvironment({
-        LIVE_TRANSFERS_ENABLED: 'true',
-        NEAR_TESTNET_TRANSFERS_ENABLED: 'true',
-        NEAR_TEST_TOKEN_CONTRACT_ID: 'token.coffer.testnet',
-        NEAR_TEST_TOKEN_CODE_HASH:
-          '11111111111111111111111111111111111111111111',
-      }),
-    ).toMatchObject({
-      LIVE_TRANSFERS_ENABLED: true,
-      NEAR_TESTNET_TRANSFERS_ENABLED: true,
-    });
-    expect(
-      parseEnvironment({
-        LIVE_TRANSFERS_ENABLED: 'true',
-        NEAR_INTENTS_DRY_QUOTES_ENABLED: 'true',
-        NEAR_INTENTS_WET_QUOTES_ENABLED: 'true',
-      }),
-    ).toMatchObject({
-      LIVE_TRANSFERS_ENABLED: true,
-      NEAR_INTENTS_WET_QUOTES_ENABLED: true,
-    });
-  });
-
-  it('does not allow mock mode to claim confidential swaps', () => {
-    expect(() =>
-      parseEnvironment({
-        SETTLEMENT_MODE: 'mock',
-        FEATURE_CONFIDENTIAL_SWAPS: 'true',
-      }),
-    ).toThrow();
-  });
   it.each(['yes', '1', '', 'TRUE', 'tru'])(
     'rejects malformed feature flags: %s',
     (value) => {
       expect(() =>
         parseEnvironment({ LIVE_TRANSFERS_ENABLED: value }),
       ).toThrow();
-      expect(() =>
-        parseEnvironment({ FEATURE_CONFIDENTIAL_SWAPS: value }),
-      ).toThrow();
-      expect(() =>
-        parseEnvironment({ NEAR_INTENTS_DRY_QUOTES_ENABLED: value }),
-      ).toThrow();
+      expect(() => parseEnvironment({ CELO_VAULT_ENABLED: value })).toThrow();
     },
   );
 });

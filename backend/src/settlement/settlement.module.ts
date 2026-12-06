@@ -10,51 +10,20 @@ import {
   type SettlementOperations,
 } from './settlement.store.js';
 import { SettlementOutboxProcessor } from './settlement-outbox.processor.js';
-import { NearIntents1ClickAdapter } from './near-intents-1click.adapter.js';
-import {
-  NEAR_TRANSFER_EVIDENCE_STORE,
-  NearTestnetTransferAdapter,
-} from './near-testnet-transfer.adapter.js';
-import { PrismaNearTransferEvidenceStore } from './prisma-near-transfer-evidence.store.js';
-import { IntentsSwapController } from './intents-swap.controller.js';
-import {
-  INTENTS_SWAP_STORE,
-  IntentsSwapService,
-} from './intents-swap.service.js';
-import { PrismaIntentsSwapStore } from './prisma-intents-swap.store.js';
 
 @Module({
   imports: [AuthModule, TreasuryModule],
-  controllers: [SettlementController, IntentsSwapController],
+  controllers: [SettlementController],
   providers: [
     MockSettlementAdapter,
-    NearIntents1ClickAdapter,
-    NearTestnetTransferAdapter,
-    PrismaNearTransferEvidenceStore,
-    PrismaIntentsSwapStore,
-    IntentsSwapService,
-    {
-      provide: INTENTS_SWAP_STORE,
-      useExisting: PrismaIntentsSwapStore,
-    },
-    {
-      provide: NEAR_TRANSFER_EVIDENCE_STORE,
-      useExisting: PrismaNearTransferEvidenceStore,
-    },
     PrismaSettlementStore,
     {
       provide: SettlementService,
-      inject: [
-        PrismaSettlementStore,
-        MockSettlementAdapter,
-        NearTestnetTransferAdapter,
-      ],
+      inject: [PrismaSettlementStore, MockSettlementAdapter],
       useFactory: (
         store: PrismaSettlementStore,
         mock: MockSettlementAdapter,
-        transfers: NearTestnetTransferAdapter,
-      ): SettlementOperations =>
-        new SettlementService(store, mock, undefined, transfers),
+      ): SettlementOperations => new SettlementService(store, mock),
     },
     {
       provide: SETTLEMENT_OPERATIONS,
@@ -62,11 +31,6 @@ import { PrismaIntentsSwapStore } from './prisma-intents-swap.store.js';
     },
     SettlementOutboxProcessor,
   ],
-  exports: [
-    SETTLEMENT_OPERATIONS,
-    SettlementOutboxProcessor,
-    NearIntents1ClickAdapter,
-    NearTestnetTransferAdapter,
-  ],
+  exports: [SETTLEMENT_OPERATIONS, SettlementOutboxProcessor],
 })
 export class SettlementModule {}

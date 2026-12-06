@@ -5,13 +5,13 @@ const recipient = 'a'.repeat(64);
 const now = new Date('2026-10-30T12:00:00.000Z');
 const rules: PolicyRules = {
   assetLimits: {
-    'mock:near:usdc': {
+    'mock:celo:usdc': {
       perTransactionCapAtomic: '1000',
       rollingWindowCapAtomic: '2500',
       approvalRequiredAboveAtomic: '100',
     },
   },
-  allowedChainIds: ['near:testnet'],
+  allowedChainIds: ['eip155:11142220'],
   allowedRecipientCommitments: [recipient],
   rollingWindowSeconds: 86_400,
   approvalThreshold: 2,
@@ -34,8 +34,8 @@ describe('DeterministicPolicyEngine', () => {
   const input = {
     organizationId: 'org_1',
     actorId: 'user_1',
-    assetId: 'mock:near:usdc',
-    chainId: 'near:testnet',
+    assetId: 'mock:celo:usdc',
+    chainId: 'eip155:11142220',
     recipientCommitment: recipient,
     amountAtomic: '101',
     rollingCommittedAtomic: '0',
@@ -100,7 +100,7 @@ describe('DeterministicPolicyEngine', () => {
         { ...policy, rules: { ...policy.rules, frozen: true } },
         {
           ...input,
-          chainId: 'near:mainnet',
+          chainId: 'eip155:42220',
           amountAtomic: '501',
           agentId: 'agent_1',
           vendorId: 'unknown',

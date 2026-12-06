@@ -12,22 +12,6 @@ const optionalSecret = z.preprocess(
   (value) => (value === '' ? undefined : value),
   z.string().trim().min(1).max(16_384).optional(),
 );
-const optionalNearAccount = z.preprocess(
-  (value) => (value === '' ? undefined : value),
-  z
-    .string()
-    .min(2)
-    .max(64)
-    .regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/)
-    .optional(),
-);
-const optionalNearHash = z.preprocess(
-  (value) => (value === '' ? undefined : value),
-  z
-    .string()
-    .regex(/^[1-9A-HJ-NP-Za-km-z]{43,44}$/)
-    .optional(),
-);
 const deploymentDigests = z.preprocess(
   (value) =>
     typeof value === 'string' && value.trim()
@@ -73,14 +57,6 @@ const envSchema = z
     ),
     SETTLEMENT_MODE: z.literal('mock').default('mock'),
     LIVE_TRANSFERS_ENABLED: featureFlag,
-    NEAR_TESTNET_TRANSFERS_ENABLED: featureFlag,
-    NEAR_INTENTS_DRY_QUOTES_ENABLED: featureFlag,
-    NEAR_INTENTS_WET_QUOTES_ENABLED: featureFlag,
-    NEAR_INTENTS_PROVIDER: z
-      .enum(['one-click', 'tidepool'])
-      .default('one-click'),
-    FEATURE_CONFIDENTIAL_SWAPS: featureFlag,
-    FEATURE_NATIVE_POLICY_CONTRACT: disabled,
     FEATURE_AGENT_EXECUTION: featureFlag,
     NEAR_AI_CFO_ENABLED: featureFlag,
     AI_CFO_PROVIDER: z.enum(['mock', 'near-ai']).default('mock'),
@@ -118,20 +94,6 @@ const envSchema = z
       (value) => (value === '' ? undefined : value),
       serviceUrl(['https:', 'http:']).optional(),
     ),
-    NEAR_NETWORK: z.literal('testnet').default('testnet'),
-    NEAR_RPC_URL: serviceUrl(['https:']).default(
-      'https://test.rpc.fastnear.com',
-    ),
-    NEAR_INTENTS_API_URL: serviceUrl(['https:']).default(
-      'https://1click.chaindefuser.com',
-    ),
-    NEAR_INTENTS_API_KEY: optionalSecret,
-    NEAR_TEST_TOKEN_CONTRACT_ID: optionalNearAccount,
-    NEAR_TEST_TOKEN_CODE_HASH: optionalNearHash,
-    NEAR_POLICY_FACTORY_ACCOUNT_ID: optionalNearAccount,
-    NEAR_POLICY_FACTORY_CODE_HASH: optionalNearHash,
-    NEAR_POLICY_PROVISIONER_ACCOUNT_ID: optionalNearAccount,
-    NEAR_POLICY_CODE_HASH: optionalNearHash,
     NEAR_AI_BASE_URL: serviceUrl(['https:']).default(
       'https://cloud-api.near.ai/v1',
     ),
@@ -153,47 +115,11 @@ const envSchema = z
       .default('z-ai/glm-5.3-flash'),
   })
   .superRefine((value, context) => {
-    if (
-      value.NEAR_INTENTS_PROVIDER === 'tidepool' &&
-      new URL(value.NEAR_INTENTS_API_URL).origin !==
-        'https://www.usetidepool.tech'
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['NEAR_INTENTS_API_URL'],
-        message: 'Tidepool provider requires its pinned public origin',
-      });
-    }
-    if (
-      value.LIVE_TRANSFERS_ENABLED &&
-      !value.NEAR_TESTNET_TRANSFERS_ENABLED &&
-      !value.NEAR_INTENTS_WET_QUOTES_ENABLED &&
-      !value.CELO_VAULT_ENABLED
-    ) {
+    if (value.LIVE_TRANSFERS_ENABLED && !value.CELO_VAULT_ENABLED) {
       context.addIssue({
         code: 'custom',
         path: ['LIVE_TRANSFERS_ENABLED'],
         message: 'Live transfers require an explicitly enabled adapter',
-      });
-    }
-    if (
-      value.NEAR_INTENTS_WET_QUOTES_ENABLED &&
-      (!value.NEAR_INTENTS_DRY_QUOTES_ENABLED || !value.LIVE_TRANSFERS_ENABLED)
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['NEAR_INTENTS_WET_QUOTES_ENABLED'],
-        message: 'Wet quotes require dry quotes and live transfers',
-      });
-    }
-    if (
-      value.FEATURE_CONFIDENTIAL_SWAPS &&
-      !value.NEAR_INTENTS_WET_QUOTES_ENABLED
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['FEATURE_CONFIDENTIAL_SWAPS'],
-        message: 'Confidential swaps require wet Intents quotes',
       });
     }
     if (
@@ -229,13 +155,6 @@ const envSchema = z
         code: 'custom',
         path: ['PRIVY_JWKS_URL'],
         message: 'PRIVY_JWKS_URL is only allowed when NODE_ENV=test',
-      });
-    }
-    if (value.NEAR_TESTNET_TRANSFERS_ENABLED && !value.LIVE_TRANSFERS_ENABLED) {
-      context.addIssue({
-        code: 'custom',
-        path: ['NEAR_TESTNET_TRANSFERS_ENABLED'],
-        message: 'Testnet transfers require the global live gate',
       });
     }
     if (
@@ -284,44 +203,6 @@ const envSchema = z
         path: ['FEATURE_PRIVATE_AI'],
         message:
           'Private AI requires the direct NEAR AI provider, API key, persistent encryption key, and approved deployment digest',
-      });
-    }
-    if (
-      value.NEAR_TESTNET_TRANSFERS_ENABLED &&
-      Boolean(value.NEAR_TEST_TOKEN_CONTRACT_ID) !==
-        Boolean(value.NEAR_TEST_TOKEN_CODE_HASH)
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['NEAR_TEST_TOKEN_CODE_HASH'],
-        message:
-          'Test token contract and code hash must be configured together',
-      });
-    }
-    const factorySettings = [
-      value.NEAR_POLICY_FACTORY_ACCOUNT_ID,
-      value.NEAR_POLICY_FACTORY_CODE_HASH,
-      value.NEAR_POLICY_PROVISIONER_ACCOUNT_ID,
-      value.NEAR_POLICY_CODE_HASH,
-    ];
-    if (
-      factorySettings.some(Boolean) &&
-      factorySettings.some((setting) => !setting)
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['NEAR_POLICY_FACTORY_ACCOUNT_ID'],
-        message: 'Policy factory settings must be configured together',
-      });
-    }
-    if (
-      value.NEAR_POLICY_FACTORY_ACCOUNT_ID &&
-      value.NEAR_POLICY_FACTORY_ACCOUNT_ID.length > 31
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['NEAR_POLICY_FACTORY_ACCOUNT_ID'],
-        message: 'Policy factory account ID exceeds the contract limit',
       });
     }
   });

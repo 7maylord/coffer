@@ -177,7 +177,7 @@ export class PrismaSettlementStore implements SettlementStore, OnModuleDestroy {
             operation,
             idempotencyKey: input.idempotencyKey,
             requestDigest: input.requestDigest,
-            provider: input.provider ?? 'mock',
+            provider: 'mock',
             status: PaymentStatus.AWAITING_DEPOSIT,
             statusHistory: {
               create: {
@@ -660,7 +660,7 @@ function mapQuote(
     Awaited<ReturnType<PrismaClient['quoteSnapshot']['findFirst']>>
   >,
 ): SettlementQuote {
-  if (quote.provider !== 'mock' && quote.provider !== 'near-testnet') {
+  if (quote.provider !== 'mock') {
     throw new SettlementError('INVALID_REQUEST', 'Stored provider is invalid');
   }
   if (

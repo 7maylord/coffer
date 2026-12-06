@@ -16,7 +16,7 @@ function fixture() {
     account: vi.fn().mockResolvedValue({
       id: accountId,
       organizationId,
-      assetId: 'mock:near:usdc',
+      assetId: 'mock:celo:usdc',
       accountType: 'ASSET',
       availableBalanceAtomic: '20000000000',
     }),
@@ -59,7 +59,7 @@ function approvedProposal() {
     id: proposalId,
     organizationId,
     proposalType: 'treasury_split',
-    assetId: 'mock:near:usdc',
+    assetId: 'mock:celo:usdc',
     chainId: 'internal:ledger',
     recipientCommitment: TREASURY_SPLIT_COMMITMENT,
     operation: `reserve_split:${accountId}`,
@@ -104,7 +104,7 @@ describe('TreasuryWorkflowService', () => {
       expect.objectContaining({
         proposalType: 'treasury_split',
         chainId: 'internal:ledger',
-        assetId: 'mock:near:usdc',
+        assetId: 'mock:celo:usdc',
         amountAtomic: '10000000000',
         authorizedMaxAtomic: '10000000000',
         recipientCommitment: TREASURY_SPLIT_COMMITMENT,
@@ -145,7 +145,7 @@ describe('TreasuryWorkflowService', () => {
     );
     expect(ledger.reserve).toHaveBeenCalledWith({
       organizationId,
-      assetId: 'mock:near:usdc',
+      assetId: 'mock:celo:usdc',
       accountId,
       reference: `treasury-split:${proposalId}`,
       amountAtomic: '10000000001',

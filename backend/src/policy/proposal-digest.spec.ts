@@ -3,14 +3,11 @@ import { fileURLToPath } from 'node:url';
 import { canonicalProposalDigest } from './proposal-digest.js';
 
 describe('canonicalProposalDigest', () => {
-  it('T-CON-10 matches the Rust contract golden vector byte-for-byte', () => {
+  it('T-CON-10 matches the frozen golden vector byte-for-byte, so stored digests stay valid', () => {
     const vector = JSON.parse(
       readFileSync(
         fileURLToPath(
-          new URL(
-            '../../../contracts/near-policy/test-vectors/proposal-v1.json',
-            import.meta.url,
-          ),
+          new URL('./proposal-digest.vector.json', import.meta.url),
         ),
         'utf8',
       ),
@@ -49,8 +46,8 @@ describe('canonicalProposalDigest', () => {
       revision: 1n,
       policyVersion: 1n,
       policyDigest: Buffer.alloc(32),
-      chainId: 'near:testnet',
-      assetId: 'near:testnet:native',
+      chainId: 'eip155:11142220',
+      assetId: 'mock:celo:usdc',
       amountAtomic: 1n,
       authorizedMaxAtomic: 1n,
       recipientCommitment: Buffer.alloc(32),

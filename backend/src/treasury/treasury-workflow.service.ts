@@ -13,7 +13,7 @@ import { LedgerService } from './ledger.service.js';
 import { InsufficientFundsError, LedgerNotFoundError } from './ledger.types.js';
 import { parseAtomicAmount, splitAtomicAmount } from './money.js';
 
-export const TREASURY_SPLIT_ASSET = 'mock:near:usdc';
+export const TREASURY_SPLIT_ASSET = 'mock:celo:usdc';
 export const TREASURY_SPLIT_CHAIN = 'internal:ledger';
 export const TREASURY_SPLIT_OPERATION_PREFIX = 'reserve_split:';
 export const TREASURY_SPLIT_SHARES = [

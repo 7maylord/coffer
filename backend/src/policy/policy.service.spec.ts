@@ -20,13 +20,13 @@ const recipient = 'a'.repeat(64);
 const now = new Date('2026-10-30T00:00:00.000Z');
 const rules: PolicyRules = {
   assetLimits: {
-    'mock:near:usdc': {
+    'mock:celo:usdc': {
       perTransactionCapAtomic: '1000',
       rollingWindowCapAtomic: '2000',
       approvalRequiredAboveAtomic: '100',
     },
   },
-  allowedChainIds: ['near:testnet'],
+  allowedChainIds: ['eip155:11142220'],
   allowedRecipientCommitments: [recipient],
   rollingWindowSeconds: 86_400,
   approvalThreshold: 2,
@@ -46,8 +46,8 @@ const policy: ActivePolicy = {
 };
 const material = {
   proposalType: 'invoice_payment',
-  chainId: 'near:testnet',
-  assetId: 'mock:near:usdc',
+  chainId: 'eip155:11142220',
+  assetId: 'mock:celo:usdc',
   amountAtomic: '101',
   authorizedMaxAtomic: '101',
   recipientCommitment: recipient,

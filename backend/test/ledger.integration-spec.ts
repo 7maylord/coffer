@@ -19,7 +19,7 @@ describe('ledger transaction invariants', () => {
   const store = new PrismaLedgerStore(environment);
   const service = new LedgerService(store);
   const suffix = randomUUID().slice(0, 8);
-  const assetId = 'mock:near:usdc';
+  const assetId = 'mock:celo:usdc';
   let organizationId: string;
   let treasuryId: string;
   let revenueId: string;

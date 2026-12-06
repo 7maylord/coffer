@@ -200,7 +200,7 @@ describe('AutomationService CFO proposals', () => {
         allocations: [
           {
             ...validOutput.allocations[0],
-            destinationAccount: 'attacker.near',
+            destinationAccount: 'attacker.celo',
           },
         ],
       },
@@ -263,7 +263,7 @@ describe('AutomationService CFO proposals', () => {
           {
             id: invoiceId,
             kind: 'invoice',
-            assetId: 'near:testnet:native',
+            assetId: 'mock:celo:usdc',
             amountAtomic: '1000000',
             status: 'ISSUED',
           },

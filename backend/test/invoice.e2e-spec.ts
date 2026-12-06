@@ -105,8 +105,8 @@ describe('J-01 invoice API (e2e)', () => {
       .set('X-CSRF-Token', csrfToken)
       .send({
         invoiceNumber: `INV-E2E-${suffix}`,
-        currency: 'mock:near:usdc',
-        payeeDestination: 'merchant.near',
+        currency: 'mock:celo:usdc',
+        payeeDestination: 'merchant.celo',
         customer: {
           displayName: 'Private Customer',
           email: 'not-public@example.test',
@@ -140,15 +140,15 @@ describe('J-01 invoice API (e2e)', () => {
       .post(`/v1/public/invoices/${publicToken}/quotes`)
       .send({
         sourceAssetId: 'mock:base:usdc',
-        refundTo: 'payer.near',
+        refundTo: 'payer.celo',
         slippageBps: 50,
         scenario: 'success',
       })
       .expect(201);
     expect(quote.body).toMatchObject({
-      destinationAssetId: 'mock:near:usdc',
+      destinationAssetId: 'mock:celo:usdc',
       amountAtomic: '12500000',
-      recipient: 'merchant.near',
+      recipient: 'merchant.celo',
     });
     expect(quote.body).not.toHaveProperty('organizationId');
     expect(quote.body).not.toHaveProperty('invoiceId');

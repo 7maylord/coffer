@@ -21,10 +21,10 @@ process.env.REDIS_URL ??= 'redis://localhost:6379';
 
 const request = {
   sourceAssetId: 'mock:base:usdc',
-  destinationAssetId: 'mock:near:usdc',
+  destinationAssetId: 'mock:celo:usdc',
   amountAtomic: '12500000',
-  recipient: 'merchant.near',
-  refundTo: 'payer.near',
+  recipient: 'merchant.celo',
+  refundTo: 'payer.celo',
   slippageBps: 50,
   confidentiality: 'none' as const,
   scenario: 'success' as const,

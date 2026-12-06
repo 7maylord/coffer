@@ -29,7 +29,7 @@ describe('LedgerService', () => {
     createAccount.mockResolvedValueOnce({ id: 'account_1' });
     await service.createAccount({
       organizationId: 'org_1',
-      assetId: 'mock:near:usdc',
+      assetId: 'mock:celo:usdc',
       code: 'TREASURY',
       name: ' Treasury ',
       accountType: LedgerAccountType.ASSET,
@@ -46,7 +46,7 @@ describe('LedgerService', () => {
     expect(() =>
       service.post({
         organizationId: 'org_1',
-        assetId: 'mock:near:usdc',
+        assetId: 'mock:celo:usdc',
         reference: 'journal:bad',
         description: 'Unbalanced',
         lines: [
@@ -58,7 +58,7 @@ describe('LedgerService', () => {
     expect(() =>
       service.post({
         organizationId: 'org_1',
-        assetId: 'mock:near:usdc',
+        assetId: 'mock:celo:usdc',
         reference: 'journal:leading-zero',
         description: 'Invalid amount',
         lines: [
@@ -74,7 +74,7 @@ describe('LedgerService', () => {
     postJournal.mockResolvedValueOnce({ created: true });
     await service.postSplit({
       organizationId: 'org_1',
-      assetId: 'mock:near:usdc',
+      assetId: 'mock:celo:usdc',
       sourceAccountId: 'treasury',
       amountAtomic: '10001',
       reference: 'split:2026-10',
@@ -123,7 +123,7 @@ describe('LedgerService', () => {
     reserve.mockResolvedValueOnce({ created: true });
     await service.reserve({
       organizationId: 'org_1',
-      assetId: 'mock:near:usdc',
+      assetId: 'mock:celo:usdc',
       accountId: 'treasury',
       reference: 'reserve:payroll',
       amountAtomic: '500',
@@ -149,7 +149,7 @@ describe('LedgerService', () => {
     getJournal.mockResolvedValueOnce({
       id: 'reversal_1',
       organizationId: 'org_1',
-      assetId: 'mock:near:usdc',
+      assetId: 'mock:celo:usdc',
       reference: 'reverse:one',
       requestDigest: '0'.repeat(64),
       description: 'Existing reversal',
@@ -171,7 +171,7 @@ describe('LedgerService', () => {
     expect(() =>
       service.createAccount({
         organizationId: 'org_1',
-        assetId: 'mock:near:usdc',
+        assetId: 'mock:celo:usdc',
         code: 'bad code',
         name: 'Bad',
         accountType: LedgerAccountType.ASSET,
@@ -180,7 +180,7 @@ describe('LedgerService', () => {
     expect(() =>
       service.reserve({
         organizationId: 'org_1',
-        assetId: 'mock:near:usdc',
+        assetId: 'mock:celo:usdc',
         accountId: 'treasury',
         reference: 'reserve:expired',
         amountAtomic: '1',

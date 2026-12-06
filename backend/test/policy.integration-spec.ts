@@ -21,13 +21,13 @@ describe('policy and proposal transaction invariants', () => {
   const recipient = 'a'.repeat(64);
   const rules: PolicyRules = {
     assetLimits: {
-      'mock:near:usdc': {
+      'mock:celo:usdc': {
         perTransactionCapAtomic: '1000',
         rollingWindowCapAtomic: '2500',
         approvalRequiredAboveAtomic: '100',
       },
     },
-    allowedChainIds: ['near:testnet'],
+    allowedChainIds: ['eip155:11142220'],
     allowedRecipientCommitments: [recipient],
     rollingWindowSeconds: 86_400,
     approvalThreshold: 2,
@@ -229,8 +229,8 @@ describe('policy and proposal transaction invariants', () => {
     const next = await service.activate(ownerId, organizationId, {
       ...rules,
       assetLimits: {
-        'mock:near:usdc': {
-          ...rules.assetLimits['mock:near:usdc'],
+        'mock:celo:usdc': {
+          ...rules.assetLimits['mock:celo:usdc'],
           rollingWindowCapAtomic: '2600',
         },
       },
@@ -247,7 +247,7 @@ describe('policy and proposal transaction invariants', () => {
     await service.activate(ownerId, organizationId, {
       ...rules,
       assetLimits: {
-        'mock:near:usdc': {
+        'mock:celo:usdc': {
           perTransactionCapAtomic: '2000',
           rollingWindowCapAtomic: '2500',
           approvalRequiredAboveAtomic: '100',
@@ -350,8 +350,8 @@ describe('policy and proposal transaction invariants', () => {
   function material(amountAtomic: string, expiresAt: Date) {
     return {
       proposalType: 'invoice_payment',
-      chainId: 'near:testnet',
-      assetId: 'mock:near:usdc',
+      chainId: 'eip155:11142220',
+      assetId: 'mock:celo:usdc',
       amountAtomic,
       authorizedMaxAtomic: amountAtomic,
       recipientCommitment: recipient,

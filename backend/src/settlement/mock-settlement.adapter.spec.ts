@@ -3,9 +3,9 @@ import { SettlementError } from './settlement.types.js';
 
 const validQuote = {
   sourceAssetId: 'mock:base:usdc',
-  destinationAssetId: 'mock:near:usdc',
+  destinationAssetId: 'mock:celo:usdc',
   amountAtomic: '12500000',
-  recipient: 'merchant.near',
+  recipient: 'merchant.celo',
   refundTo: '0x1111111111111111111111111111111111111111',
   slippageBps: 50,
   confidentiality: 'none' as const,
@@ -39,7 +39,7 @@ describe('MockSettlementAdapter', () => {
   it('returns only clearly fictional mock assets', () => {
     expect(adapter.supportedAssets()).toEqual([
       { id: 'mock:base:usdc', chain: 'base-mock', decimals: 6 },
-      { id: 'mock:near:usdc', chain: 'near-mock', decimals: 6 },
+      { id: 'mock:celo:usdc', chain: 'celo-mock', decimals: 6 },
     ]);
   });
 
