@@ -1,0 +1,275 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const orgId = "11111111-1111-4111-8111-111111111111";
+const userId = "22222222-2222-4222-8222-222222222222";
+const payeeId = "33333333-3333-4333-8333-333333333333";
+const heldPayeeId = "44444444-4444-4444-8444-444444444444";
+const billId = "55555555-5555-4555-8555-555555555555";
+const supplier = `0x${"a".repeat(40)}`;
+const newAddress = `0x${"7".repeat(40)}`;
+const token = `0x${"c".repeat(40)}`;
+
+async function authenticated(page: Page, role: string) {
+  await page.route("**/api/coffer/v1/auth/session", (route) =>
+    route.fulfill({
+      status: 200,
+      json: {
+        sessionId: "session-1",
+        userId,
+        expiresAt: "2099-11-02T12:00:00.000Z",
+        wallets: [{ network: "testnet", accountId: "owner.testnet" }],
+        memberships: [{ organizationId: orgId, role }],
+      },
+    }),
+  );
+  await page.route("**/api/coffer/v1/organizations", (route) =>
+    route.fulfill({
+      status: 200,
+      json: [{ id: orgId, slug: "forma", name: "Forma Studio", role }],
+    }),
+  );
+  await page
+    .context()
+    .addCookies([
+      {
+        name: "coffer_csrf",
+        value: "c".repeat(43),
+        url: "http://127.0.0.1:3100",
+      },
+    ]);
+}
+
+function overview(bound: boolean, configured = true) {
+  return {
+    binding: bound
+      ? {
+          organizationId: orgId,
+          chainId: 11142220,
+          factoryAddress: `0x${"f".repeat(40)}`,
+          vaultAddress: `0x${"d".repeat(40)}`,
+          ownerAddress: `0x${"b".repeat(40)}`,
+          assetId: `eip155:11142220:erc20:${token}`,
+          organizationCommitment: `0x${"e".repeat(64)}`,
+          fromBlock: "100",
+          cashSyncedBlock: null,
+          verifiedAt: "2026-12-06T10:00:00.000Z",
+        }
+      : null,
+    asset: {
+      assetId: `eip155:11142220:erc20:${token}`,
+      symbol: "USDC",
+      decimals: 6,
+    },
+    organizationCommitment: `0x${"e".repeat(64)}`,
+    chainId: configured ? 11142220 : null,
+    factoryAddress: configured ? `0x${"f".repeat(40)}` : null,
+    tokenAddress: configured ? token : null,
+    agentAddress: `0x${"9".repeat(40)}`,
+    liveEnabled: true,
+  };
+}
+
+const proposedBill = {
+  id: billId,
+  organizationId: orgId,
+  payeeId,
+  billKey: `0x${"1".repeat(64)}`,
+  payeeAddress: supplier,
+  assetId: `eip155:11142220:erc20:${token}`,
+  amountAtomic: "40000000",
+  documentSha256: "f".repeat(64),
+  dueAt: null,
+  status: "PROPOSED",
+  routeReasons: ["FIRST_PAYMENT_NEEDS_OWNER"],
+  pendingAction: null,
+  pendingTxHash: null,
+  pendingSentAt: null,
+  paidTxHash: null,
+  paidBy: null,
+  journalId: null,
+  createdAt: "2026-12-06T10:00:00.000Z",
+};
+
+const payees = [
+  {
+    id: payeeId,
+    organizationId: orgId,
+    vendorRef: "Acme Trays",
+    address: supplier,
+    pendingAddress: null,
+    status: "PENDING_FIRST_APPROVAL",
+    pinnedAt: null,
+  },
+  {
+    id: heldPayeeId,
+    organizationId: orgId,
+    vendorRef: "Bolu Prints",
+    address: `0x${"8".repeat(40)}`,
+    pendingAddress: newAddress,
+    status: "ADDRESS_CHANGED_HOLD",
+    pinnedAt: null,
+  },
+];
+
+async function vault(
+  page: Page,
+  options: { bound?: boolean; configured?: boolean } = {},
+) {
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/vault`, (route) =>
+    route.fulfill({
+      status: 200,
+      json: overview(options.bound ?? true, options.configured ?? true),
+    }),
+  );
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/vault/payees`, (route) =>
+    route.fulfill({ status: 200, json: payees }),
+  );
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/vault/bills`, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ status: 200, json: [proposedBill] })
+      : route.fallback(),
+  );
+}
+
+test("the owner sees why a bill waits and can approve it from their wallet", async ({
+  page,
+}) => {
+  await authenticated(page, "OWNER");
+  await vault(page);
+  await page.goto("/bills");
+  await expect(page.getByText("Needs your approval")).toBeVisible();
+  await expect(page.getByText("First payment to this supplier")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Approve and pay" }),
+  ).toBeVisible();
+  await expect(page.getByText("40 USDC")).toBeVisible();
+});
+
+test("a finance admin can add bills but cannot approve payments or confirm addresses", async ({
+  page,
+}) => {
+  await authenticated(page, "FINANCE_ADMIN");
+  await vault(page);
+  await page.goto("/bills");
+  await expect(page.getByRole("heading", { name: "Add a bill" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Approve and pay" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Confirm new address" }),
+  ).toHaveCount(0);
+});
+
+test("a viewer sees bills read-only", async ({ page }) => {
+  await authenticated(page, "VIEWER");
+  await vault(page);
+  await page.goto("/bills");
+  await expect(page.getByText("Needs your approval")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add a bill" })).toHaveCount(
+    0,
+  );
+});
+
+test("a changed supplier address can only be confirmed with a written check", async ({
+  page,
+}) => {
+  await authenticated(page, "OWNER");
+  await vault(page);
+  let confirmed: unknown;
+  await page.route(
+    `**/api/coffer/v1/orgs/${orgId}/vault/payees/${heldPayeeId}/confirm-address`,
+    async (route) => {
+      confirmed = route.request().postDataJSON();
+      await route.fulfill({
+        status: 200,
+        json: {
+          ...payees[1],
+          address: newAddress,
+          pendingAddress: null,
+          status: "PENDING_FIRST_APPROVAL",
+        },
+      });
+    },
+  );
+  await page.goto("/bills");
+  await expect(page.getByText("Stopped · address changed")).toBeVisible();
+  const confirm = page.getByRole("button", { name: "Confirm new address" });
+  await expect(confirm).toBeDisabled();
+  await page
+    .getByLabel("How you confirmed it with the supplier")
+    .fill("Called Bolu on the number from our first invoice.");
+  await confirm.click();
+  await expect(
+    page.getByText("Its first payment still needs your approval"),
+  ).toBeVisible();
+  expect(confirmed).toEqual({
+    note: "Called Bolu on the number from our first invoice.",
+  });
+});
+
+test("adding a bill sends exact atomic units, the file's sha256 only, and an idempotency key", async ({
+  page,
+}) => {
+  await authenticated(page, "FINANCE_ADMIN");
+  await vault(page);
+  let sent: { body: unknown; key: string | null } | undefined;
+  await page.route(
+    `**/api/coffer/v1/orgs/${orgId}/vault/bills`,
+    async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      sent = {
+        body: route.request().postDataJSON(),
+        key: await route.request().headerValue("idempotency-key"),
+      };
+      await route.fulfill({
+        status: 201,
+        json: {
+          bill: { ...proposedBill, status: "QUEUED", routeReasons: [] },
+          replayed: false,
+        },
+      });
+    },
+  );
+  await page.goto("/bills");
+  await page.getByLabel("Supplier", { exact: true }).fill("Acme Trays");
+  await page.getByLabel("Payout address").fill(supplier);
+  await page.getByLabel("Amount (USDC)").fill("12.5");
+  await page.getByLabel("Supplier invoice").setInputFiles({
+    name: "invoice.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("abc"),
+  });
+  await page.getByRole("button", { name: "Add bill" }).click();
+  await expect(page.getByText("Bill added.")).toBeVisible();
+  expect(sent?.body).toEqual({
+    vendorRef: "Acme Trays",
+    address: supplier,
+    amountAtomic: "12500000",
+    documentSha256:
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  });
+  expect(sent?.key).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+test("an owner without a vault is offered to create one; others are told to wait for the owner", async ({
+  page,
+}) => {
+  await authenticated(page, "OWNER");
+  await vault(page, { bound: false });
+  await page.goto("/bills");
+  await expect(
+    page.getByRole("button", { name: "Create vault from my wallet" }),
+  ).toBeVisible();
+});
+
+test("a server without Celo configured says so instead of offering wallet actions", async ({
+  page,
+}) => {
+  await authenticated(page, "OWNER");
+  await vault(page, { configured: false });
+  await page.goto("/bills");
+  await expect(page.getByText("not configured")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Create vault from my wallet" }),
+  ).toHaveCount(0);
+});

@@ -1,0 +1,964 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  createPublicClient,
+  createWalletClient,
+  custom,
+  defineChain,
+  type EIP1193Provider,
+} from "viem";
+import { useAuth } from "@/components/auth/auth-provider";
+import { Icon } from "@/components/coffer/icon";
+import { StateToast } from "@/components/ui/state-toast";
+import { formatAtomic, parseAtomic } from "@/lib/atomic";
+import {
+  ApiError,
+  cofferApi,
+  type VaultOverview,
+  type VaultPayee,
+  type VendorBill,
+} from "@/lib/coffer-api";
+import {
+  bindingMessage,
+  createdVault,
+  documentSha256,
+  erc20Abi,
+  factoryAbi,
+  isAddress,
+  routeReasonLabel,
+  vaultAbi,
+  ZERO_ADDRESS,
+  type Address,
+} from "@/lib/vault";
+import {
+  canManageVault,
+  canReconcileOperations,
+  canWriteBills,
+} from "@/lib/workspace-access";
+
+function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "CONFLICT")
+      return "That changed in the meantime. Refresh and try again.";
+    if (error.code === "FORBIDDEN")
+      return "Your role, or the vault's owner signature, does not allow this.";
+    if (error.code === "UNAVAILABLE")
+      return "The vault could not be verified on-chain right now.";
+    if (error.code === "INVALID_RESPONSE")
+      return "Coffer rejected an unexpected response.";
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return "The request could not be completed.";
+}
+
+/** The browser wallet (MetaMask, MiniPay, …) on the vault's chain. Only ever called from a click. */
+async function connectWallet(chainId: number) {
+  const provider = (window as { ethereum?: EIP1193Provider }).ethereum;
+  if (!provider)
+    throw new Error(
+      "No browser wallet found. Open Coffer in MiniPay or a wallet browser.",
+    );
+  const chain = defineChain({
+    id: chainId,
+    name: `eip155:${chainId}`,
+    nativeCurrency: { name: "CELO", symbol: "CELO", decimals: 18 },
+    rpcUrls: { default: { http: [] } },
+  });
+  const probe = createWalletClient({ transport: custom(provider) });
+  const [account] = await probe.requestAddresses();
+  if (!account) throw new Error("The wallet did not share an account.");
+  if ((await probe.getChainId()) !== chainId)
+    await probe.switchChain({ id: chainId });
+  return {
+    account,
+    wallet: createWalletClient({ account, chain, transport: custom(provider) }),
+    client: createPublicClient({ chain, transport: custom(provider) }),
+  };
+}
+
+type Connected = Awaited<ReturnType<typeof connectWallet>>;
+
+const statusLabel: Record<VendorBill["status"], string> = {
+  HELD: "Held · address changed",
+  QUEUED: "Queued",
+  BOOKED: "Booked on vault",
+  PROPOSED: "Needs your approval",
+  PAID: "Paid",
+  CANCELLED: "Cancelled",
+  UNKNOWN: "Unknown · needs reconcile",
+};
+
+export function AuthenticatedBills() {
+  const { currentOrganization } = useAuth();
+  const organizationId = currentOrganization?.id;
+  const role = currentOrganization?.role;
+  const [overview, setOverview] = useState<VaultOverview | null>(null);
+  const [payees, setPayees] = useState<VaultPayee[]>([]);
+  const [bills, setBills] = useState<VendorBill[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const load = useCallback(async () => {
+    if (!organizationId) return;
+    setLoading(true);
+    try {
+      const next = await cofferApi.vaultOverview(organizationId);
+      setOverview(next);
+      if (next.binding) {
+        const [nextPayees, nextBills] = await Promise.all([
+          cofferApi.vaultPayees(organizationId),
+          cofferApi.vendorBills(organizationId),
+        ]);
+        setPayees(nextPayees);
+        setBills(nextBills);
+      }
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  }, [organizationId]);
+
+  useEffect(() => {
+    const first = window.setTimeout(() => void load(), 0);
+    // ponytail: poll while open; a push channel when bills are busy enough to need one.
+    const poll = window.setInterval(() => void load(), 15_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+    };
+  }, [load]);
+
+  const run = async (work: () => Promise<string | void>) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const message = await work();
+      if (message) setNotice(message);
+      await load();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!organizationId || !role) return null;
+  const decimals = overview?.asset?.decimals ?? 6;
+  const symbol = overview?.asset?.symbol ?? "USDC";
+  const configured =
+    overview?.chainId && overview.factoryAddress && overview.tokenAddress;
+
+  return (
+    <>
+      <header className="page-heading">
+        <div>
+          <span className="eyebrow">PAYABLES · CELO PAY VAULT</span>
+          <h1>
+            Pay suppliers, <em>inside your limits.</em>
+          </h1>
+          <p>
+            Coffer&apos;s agent pays approved suppliers from your vault up to
+            the caps you set on-chain. Anything else waits for your wallet.
+          </p>
+        </div>
+        <div className="page-actions">
+          <button
+            className="button"
+            onClick={() => void load()}
+            disabled={loading}
+          >
+            <Icon name="refresh" size={16} /> Refresh
+          </button>
+        </div>
+      </header>
+
+      <StateToast id="vault-error" message={error} />
+      {notice && (
+        <p className="api-empty" role="status">
+          {notice}
+        </p>
+      )}
+
+      {loading && !overview ? (
+        <p className="api-empty">Loading the vault…</p>
+      ) : !overview || !configured ? (
+        <section className="panel">
+          <p className="api-empty">
+            The Celo vault is not configured on this Coffer server yet.
+          </p>
+        </section>
+      ) : !overview.binding ? (
+        <VaultSetup
+          overview={overview}
+          organizationId={organizationId}
+          canManage={canManageVault(role)}
+          busy={busy}
+          decimals={decimals}
+          symbol={symbol}
+          run={run}
+        />
+      ) : (
+        <>
+          <VaultPanel
+            overview={overview}
+            canManage={canManageVault(role)}
+            busy={busy}
+            decimals={decimals}
+            symbol={symbol}
+            run={run}
+          />
+          {canWriteBills(role) && (
+            <BillForm
+              organizationId={organizationId}
+              busy={busy}
+              decimals={decimals}
+              symbol={symbol}
+              run={run}
+            />
+          )}
+          <BillsTable
+            overview={overview}
+            organizationId={organizationId}
+            bills={bills}
+            payees={payees}
+            canManage={canManageVault(role)}
+            canWrite={canWriteBills(role)}
+            canReconcile={canReconcileOperations(role)}
+            busy={busy}
+            decimals={decimals}
+            symbol={symbol}
+            run={run}
+          />
+          <PayeesTable
+            overview={overview}
+            organizationId={organizationId}
+            payees={payees}
+            canManage={canManageVault(role)}
+            busy={busy}
+            run={run}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+type Run = (work: () => Promise<string | void>) => Promise<void>;
+
+function VaultSetup({
+  overview,
+  organizationId,
+  canManage,
+  busy,
+  decimals,
+  symbol,
+  run,
+}: {
+  overview: VaultOverview;
+  organizationId: string;
+  canManage: boolean;
+  busy: boolean;
+  decimals: number;
+  symbol: string;
+  run: Run;
+}) {
+  const [perBill, setPerBill] = useState("100");
+  const [perWeek, setPerWeek] = useState("500");
+  const [existing, setExisting] = useState("");
+
+  if (!canManage)
+    return (
+      <section className="panel">
+        <p className="api-empty">
+          An owner must create and bind the vault first.
+        </p>
+      </section>
+    );
+
+  const chainId = overview.chainId!;
+  const factory = overview.factoryAddress!;
+
+  const bind = async (vault: Address) => {
+    const { wallet, account } = await connectWallet(chainId);
+    const signature = await wallet.signMessage({
+      account,
+      message: bindingMessage({
+        organizationCommitment: overview.organizationCommitment,
+        vaultAddress: vault,
+        chainId,
+        factoryAddress: factory,
+      }),
+    });
+    await cofferApi.bindVault(organizationId, {
+      vaultAddress: vault,
+      signature,
+    });
+    return "Vault bound. Fund it and approve your suppliers.";
+  };
+
+  const create = () =>
+    run(async () => {
+      const perBillCap = BigInt(parseAtomic(perBill, decimals));
+      const weekCap = BigInt(parseAtomic(perWeek, decimals));
+      if (perBillCap > weekCap)
+        throw new Error("The per-bill limit can't exceed the weekly limit.");
+      const { wallet, client } = await connectWallet(chainId);
+      const hash = await wallet.writeContract({
+        address: factory,
+        abi: factoryAbi,
+        functionName: "create",
+        args: [
+          overview.tokenAddress!,
+          overview.organizationCommitment,
+          overview.agentAddress ?? ZERO_ADDRESS,
+          perBillCap,
+          weekCap,
+          [],
+        ],
+      });
+      const receipt = await client.waitForTransactionReceipt({ hash });
+      const vault = createdVault(
+        receipt.logs,
+        factory,
+        overview.organizationCommitment,
+      );
+      if (!vault)
+        throw new Error(
+          "The factory did not report a vault for this organization.",
+        );
+      setExisting(vault);
+      return bind(vault);
+    });
+
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <div>
+          <span className="eyebrow">ONE VAULT PER BUSINESS</span>
+          <h2>Create your pay vault</h2>
+        </div>
+        <span className="api-mode">
+          {overview.liveEnabled ? "LIVE" : "AGENT OFF"}
+        </span>
+      </div>
+      <p>
+        Your wallet becomes the vault&apos;s only owner. Coffer&apos;s agent can
+        pay suppliers you approve, up to these limits, and nothing else.
+      </p>
+      <div className="form-grid">
+        <label>
+          Most per bill ({symbol})
+          <input
+            inputMode="decimal"
+            value={perBill}
+            onChange={(e) => setPerBill(e.target.value)}
+          />
+        </label>
+        <label>
+          Most per week ({symbol})
+          <input
+            inputMode="decimal"
+            value={perWeek}
+            onChange={(e) => setPerWeek(e.target.value)}
+          />
+        </label>
+      </div>
+      <div className="page-actions">
+        <button
+          className="button dark"
+          disabled={busy}
+          onClick={() => void create()}
+        >
+          Create vault from my wallet
+        </button>
+      </div>
+      <details>
+        <summary>Already created a vault?</summary>
+        <div className="form-grid">
+          <label>
+            Vault address
+            <input
+              value={existing}
+              onChange={(e) => setExisting(e.target.value.trim())}
+            />
+          </label>
+        </div>
+        <button
+          className="button"
+          disabled={busy || !isAddress(existing)}
+          onClick={() =>
+            void run(() => bind(existing.toLowerCase() as Address))
+          }
+        >
+          Sign and bind
+        </button>
+      </details>
+    </section>
+  );
+}
+
+function VaultPanel({
+  overview,
+  canManage,
+  busy,
+  decimals,
+  symbol,
+  run,
+}: {
+  overview: VaultOverview;
+  canManage: boolean;
+  busy: boolean;
+  decimals: number;
+  symbol: string;
+  run: Run;
+}) {
+  const binding = overview.binding!;
+  const [deposit, setDeposit] = useState("");
+  const [perBill, setPerBill] = useState("");
+  const [perWeek, setPerWeek] = useState("");
+  const vault = binding.vaultAddress;
+
+  const write = (
+    call: (connected: Connected) => Promise<`0x${string}`>,
+    done: string,
+  ) =>
+    run(async () => {
+      const connected = await connectWallet(binding.chainId);
+      if (connected.account.toLowerCase() !== binding.ownerAddress)
+        throw new Error("Switch your wallet to the vault owner's account.");
+      await connected.client.waitForTransactionReceipt({
+        hash: await call(connected),
+      });
+      return done;
+    });
+
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <div>
+          <span className="eyebrow">VAULT · CHAIN {binding.chainId}</span>
+          <h2>Pay vault</h2>
+        </div>
+        <span className="api-mode">
+          {overview.liveEnabled ? "AGENT LIVE" : "AGENT OFF"}
+        </span>
+      </div>
+      <p>
+        Vault <code>{vault}</code> · owner <code>{binding.ownerAddress}</code>
+      </p>
+      {canManage && (
+        <div className="form-grid">
+          <label>
+            Deposit ({symbol})
+            <input
+              inputMode="decimal"
+              value={deposit}
+              onChange={(e) => setDeposit(e.target.value)}
+            />
+          </label>
+          <button
+            className="button dark"
+            disabled={busy || !deposit}
+            onClick={() =>
+              void write(
+                ({ wallet }) =>
+                  wallet.writeContract({
+                    address: overview.tokenAddress!,
+                    abi: erc20Abi,
+                    functionName: "transfer",
+                    args: [vault, BigInt(parseAtomic(deposit, decimals))],
+                  }),
+                "Deposit sent to the vault.",
+              )
+            }
+          >
+            Deposit
+          </button>
+          <label>
+            Most per bill ({symbol})
+            <input
+              inputMode="decimal"
+              value={perBill}
+              onChange={(e) => setPerBill(e.target.value)}
+            />
+          </label>
+          <label>
+            Most per week ({symbol})
+            <input
+              inputMode="decimal"
+              value={perWeek}
+              onChange={(e) => setPerWeek(e.target.value)}
+            />
+          </label>
+          <button
+            className="button"
+            disabled={busy || !perBill || !perWeek}
+            onClick={() =>
+              void write(
+                ({ wallet }) =>
+                  wallet.writeContract({
+                    address: vault,
+                    abi: vaultAbi,
+                    functionName: "setLimits",
+                    args: [
+                      BigInt(parseAtomic(perBill, decimals)),
+                      BigInt(parseAtomic(perWeek, decimals)),
+                    ],
+                  }),
+                "Limits updated on the vault.",
+              )
+            }
+          >
+            Update limits
+          </button>
+          <button
+            className="button"
+            disabled={busy}
+            onClick={() =>
+              void write(
+                ({ wallet }) =>
+                  wallet.writeContract({
+                    address: vault,
+                    abi: vaultAbi,
+                    functionName: "setAgent",
+                    args: [ZERO_ADDRESS],
+                  }),
+                "Agent paused. It can no longer book, pay or propose.",
+              )
+            }
+          >
+            Pause agent
+          </button>
+          {overview.agentAddress && (
+            <button
+              className="button"
+              disabled={busy}
+              onClick={() =>
+                void write(
+                  ({ wallet }) =>
+                    wallet.writeContract({
+                      address: vault,
+                      abi: vaultAbi,
+                      functionName: "setAgent",
+                      args: [overview.agentAddress!],
+                    }),
+                  "Agent resumed.",
+                )
+              }
+            >
+              Resume agent
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BillForm({
+  organizationId,
+  busy,
+  decimals,
+  symbol,
+  run,
+}: {
+  organizationId: string;
+  busy: boolean;
+  decimals: number;
+  symbol: string;
+  run: Run;
+}) {
+  const [vendorRef, setVendorRef] = useState("");
+  const [address, setAddress] = useState("");
+  const [amount, setAmount] = useState("");
+  const [dueAt, setDueAt] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  // Same key for retries of one submission, so a lost response can't create the bill twice.
+  const idempotencyKey = useRef(crypto.randomUUID());
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      if (!isAddress(address))
+        throw new Error("Enter the supplier's 0x payout address.");
+      if (!file) throw new Error("Attach the supplier's invoice.");
+      const { bill } = await cofferApi.createVendorBill(
+        organizationId,
+        {
+          vendorRef: vendorRef.trim(),
+          address: address.toLowerCase(),
+          amountAtomic: parseAtomic(amount, decimals),
+          documentSha256: await documentSha256(file),
+          ...(dueAt ? { dueAt: new Date(dueAt).toISOString() } : {}),
+        },
+        idempotencyKey.current,
+      );
+      idempotencyKey.current = crypto.randomUUID();
+      setVendorRef("");
+      setAddress("");
+      setAmount("");
+      setDueAt("");
+      setFile(null);
+      return bill.status === "HELD"
+        ? "Held: this supplier's payout address changed. The owner must confirm it with the supplier."
+        : "Bill added. The agent will book it on the vault.";
+    });
+  };
+
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <div>
+          <span className="eyebrow">NEW SUPPLIER BILL</span>
+          <h2>Add a bill</h2>
+        </div>
+      </div>
+      <form className="form-stack" onSubmit={submit}>
+        <div className="form-grid">
+          <label>
+            Supplier
+            <input
+              required
+              maxLength={128}
+              value={vendorRef}
+              onChange={(e) => setVendorRef(e.target.value)}
+            />
+          </label>
+          <label>
+            Payout address
+            <input
+              required
+              value={address}
+              onChange={(e) => setAddress(e.target.value.trim())}
+              placeholder="0x…"
+            />
+          </label>
+          <label>
+            Amount ({symbol})
+            <input
+              required
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+          </label>
+          <label>
+            Due date
+            <input
+              type="date"
+              value={dueAt}
+              onChange={(e) => setDueAt(e.target.value)}
+            />
+          </label>
+          <label>
+            Supplier invoice
+            <input
+              required
+              type="file"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+            <small>
+              Only its fingerprint (sha256) is stored; the file stays on your
+              device.
+            </small>
+          </label>
+        </div>
+        <button className="button dark" type="submit" disabled={busy}>
+          Add bill
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function BillsTable({
+  overview,
+  organizationId,
+  bills,
+  payees,
+  canManage,
+  canWrite,
+  canReconcile,
+  busy,
+  decimals,
+  symbol,
+  run,
+}: {
+  overview: VaultOverview;
+  organizationId: string;
+  bills: VendorBill[];
+  payees: VaultPayee[];
+  canManage: boolean;
+  canWrite: boolean;
+  canReconcile: boolean;
+  busy: boolean;
+  decimals: number;
+  symbol: string;
+  run: Run;
+}) {
+  const binding = overview.binding!;
+  const vendor = (bill: VendorBill) =>
+    payees.find((payee) => payee.id === bill.payeeId)?.vendorRef ?? "Supplier";
+
+  const approve = (bill: VendorBill) =>
+    run(async () => {
+      const { wallet, client, account } = await connectWallet(binding.chainId);
+      if (account.toLowerCase() !== binding.ownerAddress)
+        throw new Error("Switch your wallet to the vault owner's account.");
+      const hash = await wallet.writeContract({
+        address: binding.vaultAddress,
+        abi: vaultAbi,
+        functionName: "approve",
+        args: [bill.billKey],
+      });
+      await client.waitForTransactionReceipt({ hash });
+      await cofferApi.refreshVendorBill(organizationId, bill.id);
+      return "Paid from your vault. Coffer records it once the block is final.";
+    });
+
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <div>
+          <span className="eyebrow">
+            LEDGER POSTS ONLY FROM FINAL ON-CHAIN EVENTS
+          </span>
+          <h2>Bills</h2>
+        </div>
+      </div>
+      {bills.length === 0 ? (
+        <p className="api-empty">No bills yet.</p>
+      ) : (
+        <div className="table-scroll">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Supplier</th>
+                <th>Amount</th>
+                <th>Status</th>
+                <th>Why</th>
+                <th aria-label="Actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {bills.map((bill) => (
+                <tr key={bill.id}>
+                  <td>
+                    <strong>{vendor(bill)}</strong>
+                    <br />
+                    <small>{bill.payeeAddress}</small>
+                  </td>
+                  <td>
+                    {formatAtomic(bill.amountAtomic, decimals)} {symbol}
+                  </td>
+                  <td>
+                    <span
+                      className={`api-status is-${bill.status.toLowerCase()}`}
+                    >
+                      {statusLabel[bill.status]}
+                    </span>
+                    {bill.paidBy && (
+                      <small>
+                        {" "}
+                        · {bill.paidBy === "AUTOPAID" ? "by agent" : "by owner"}
+                      </small>
+                    )}
+                  </td>
+                  <td>{bill.routeReasons.map(routeReasonLabel).join(", ")}</td>
+                  <td>
+                    {bill.status === "PROPOSED" && canManage && (
+                      <button
+                        className="button dark"
+                        disabled={busy}
+                        onClick={() => void approve(bill)}
+                      >
+                        Approve and pay
+                      </button>
+                    )}
+                    {bill.status === "UNKNOWN" && canReconcile && (
+                      <button
+                        className="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            await cofferApi.reconcileVendorBill(
+                              organizationId,
+                              bill.id,
+                            );
+                            return "Handed back to the chain to decide. The vault never pays a bill twice.";
+                          })
+                        }
+                      >
+                        Reconcile
+                      </button>
+                    )}
+                    {["QUEUED", "BOOKED", "PROPOSED"].includes(bill.status) &&
+                      canWrite && (
+                        <button
+                          className="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void run(async () => {
+                              await cofferApi.refreshVendorBill(
+                                organizationId,
+                                bill.id,
+                              );
+                              return "Re-checking the vault.";
+                            })
+                          }
+                        >
+                          Re-check
+                        </button>
+                      )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PayeesTable({
+  overview,
+  organizationId,
+  payees,
+  canManage,
+  busy,
+  run,
+}: {
+  overview: VaultOverview;
+  organizationId: string;
+  payees: VaultPayee[];
+  canManage: boolean;
+  busy: boolean;
+  run: Run;
+}) {
+  const binding = overview.binding!;
+  const [notes, setNotes] = useState<Record<string, string>>({});
+
+  const allow = (payee: VaultPayee) =>
+    run(async () => {
+      const { wallet, client, account } = await connectWallet(binding.chainId);
+      if (account.toLowerCase() !== binding.ownerAddress)
+        throw new Error("Switch your wallet to the vault owner's account.");
+      const hash = await wallet.writeContract({
+        address: binding.vaultAddress,
+        abi: vaultAbi,
+        functionName: "setPayee",
+        args: [payee.address, true],
+      });
+      await client.waitForTransactionReceipt({ hash });
+      return `${payee.vendorRef} can now be paid automatically within your limits.`;
+    });
+
+  if (payees.length === 0) return null;
+  return (
+    <section className="panel">
+      <div className="panel-heading">
+        <div>
+          <span className="eyebrow">PINNED AFTER YOUR FIRST PAYMENT</span>
+          <h2>Suppliers</h2>
+        </div>
+      </div>
+      <div className="table-scroll">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Supplier</th>
+              <th>Payout address</th>
+              <th>Status</th>
+              <th aria-label="Actions" />
+            </tr>
+          </thead>
+          <tbody>
+            {payees.map((payee) => (
+              <tr key={payee.id}>
+                <td>
+                  <strong>{payee.vendorRef}</strong>
+                </td>
+                <td>
+                  <small>{payee.address}</small>
+                  {payee.pendingAddress && (
+                    <>
+                      <br />
+                      <small>
+                        <strong>New address requested:</strong>{" "}
+                        {payee.pendingAddress}
+                      </small>
+                    </>
+                  )}
+                </td>
+                <td>
+                  {payee.status === "PINNED"
+                    ? "Pinned"
+                    : payee.status === "PENDING_FIRST_APPROVAL"
+                      ? "First payment needs you"
+                      : "Stopped · address changed"}
+                </td>
+                <td>
+                  {canManage && payee.status === "ADDRESS_CHANGED_HOLD" && (
+                    <div className="form-stack">
+                      <label>
+                        How you confirmed it with the supplier
+                        <textarea
+                          minLength={10}
+                          maxLength={500}
+                          placeholder="Called Ada on the number from our first invoice; she confirmed the new address."
+                          value={notes[payee.id] ?? ""}
+                          onChange={(e) =>
+                            setNotes({ ...notes, [payee.id]: e.target.value })
+                          }
+                        />
+                      </label>
+                      <button
+                        className="button dark"
+                        disabled={
+                          busy || (notes[payee.id] ?? "").trim().length < 10
+                        }
+                        onClick={() =>
+                          void run(async () => {
+                            await cofferApi.confirmPayeeAddress(
+                              organizationId,
+                              payee.id,
+                              notes[payee.id]!.trim(),
+                            );
+                            return "Address confirmed. Its first payment still needs your approval.";
+                          })
+                        }
+                      >
+                        Confirm new address
+                      </button>
+                    </div>
+                  )}
+                  {canManage && payee.status !== "ADDRESS_CHANGED_HOLD" && (
+                    <button
+                      className="button"
+                      disabled={busy}
+                      onClick={() => void allow(payee)}
+                    >
+                      Allow autopay on vault
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

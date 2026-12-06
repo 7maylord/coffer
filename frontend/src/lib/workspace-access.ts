@@ -6,6 +6,7 @@ const allowedPages: Record<OrganizationRole, ReadonlySet<PageId>> = {
     "overview",
     "treasury",
     "invoices",
+    "bills",
     "approvals",
     "cfo",
     "agents",
@@ -17,6 +18,7 @@ const allowedPages: Record<OrganizationRole, ReadonlySet<PageId>> = {
     "overview",
     "treasury",
     "invoices",
+    "bills",
     "approvals",
     "cfo",
     "agents",
@@ -27,6 +29,7 @@ const allowedPages: Record<OrganizationRole, ReadonlySet<PageId>> = {
     "overview",
     "treasury",
     "invoices",
+    "bills",
     "approvals",
     "cfo",
     "agents",
@@ -37,6 +40,7 @@ const allowedPages: Record<OrganizationRole, ReadonlySet<PageId>> = {
     "overview",
     "treasury",
     "invoices",
+    "bills",
     "approvals",
     "agents",
     "payroll",
@@ -46,6 +50,7 @@ const allowedPages: Record<OrganizationRole, ReadonlySet<PageId>> = {
     "overview",
     "treasury",
     "invoices",
+    "bills",
     "approvals",
     "cfo",
     "agents",
@@ -57,6 +62,16 @@ export function canAccessPage(role: OrganizationRole, page: PageId): boolean {
 }
 
 export function canWriteInvoices(role: OrganizationRole): boolean {
+  return role === "OWNER" || role === "FINANCE_ADMIN";
+}
+
+/** Bind the vault, approve proposed bills, confirm changed supplier addresses (backend: vault:manage). */
+export function canManageVault(role: OrganizationRole): boolean {
+  return role === "OWNER";
+}
+
+/** Add supplier bills (backend: bill:write). */
+export function canWriteBills(role: OrganizationRole): boolean {
   return role === "OWNER" || role === "FINANCE_ADMIN";
 }
 

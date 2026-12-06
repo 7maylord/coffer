@@ -88,6 +88,8 @@ export function WorkspacePage({ page }: { page: PageId }) {
       return <Treasury />;
     case "invoices":
       return <Invoices />;
+    case "bills":
+      return <DemoBills />;
     case "approvals":
       return <Approvals />;
     case "cfo":
@@ -1624,6 +1626,20 @@ function ActivityPage() {
     </>
   );
 }
+function DemoBills() {
+  return (
+    <Heading
+      eyebrow="PAYABLES · CELO PAY VAULT"
+      title={
+        <>
+          Pay suppliers, <em>inside your limits.</em>
+        </>
+      }
+      description="Bills are paid from a real on-chain vault, so they are not simulated in the demo. Sign in to set up your vault."
+    />
+  );
+}
+
 function Settings() {
   const { state, setState, notify } = useDemo();
   const [name, setName] = useState(state.workspace);

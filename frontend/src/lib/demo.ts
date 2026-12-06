@@ -2,6 +2,7 @@ export const pages = [
   { id: "overview", label: "Overview", icon: "grid" },
   { id: "treasury", label: "Treasury", icon: "treasury" },
   { id: "invoices", label: "Invoices", icon: "invoice" },
+  { id: "bills", label: "Bills", icon: "lock" },
   { id: "approvals", label: "Approvals", icon: "shield" },
   { id: "cfo", label: "AI CFO", icon: "spark" },
   { id: "agents", label: "Agents", icon: "agents" },

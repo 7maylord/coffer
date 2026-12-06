@@ -10,6 +10,7 @@ import {
   AuthenticatedCfo,
 } from "@/components/automation/authenticated-automation";
 import { AuthenticatedPayroll } from "@/components/payroll/authenticated-payroll";
+import { AuthenticatedBills } from "@/components/vault/authenticated-bills";
 import { AuthenticatedOperations } from "@/components/operations/authenticated-operations";
 import {
   AuthenticatedOverview,
@@ -38,6 +39,7 @@ export default async function Page({
   if (!page) notFound();
   if (page.id === "overview") return <AuthenticatedOverview />;
   if (page.id === "invoices") return <AuthenticatedInvoices />;
+  if (page.id === "bills") return <AuthenticatedBills />;
   if (page.id === "treasury") return <AuthenticatedTreasury />;
   if (page.id === "approvals") return <AuthenticatedApprovals />;
   if (page.id === "cfo") return <AuthenticatedCfo />;

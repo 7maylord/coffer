@@ -1203,6 +1203,107 @@ export type IntentsDepositTransaction = z.infer<
 export type PreparedIntentsSwap = z.infer<typeof intentsSwapSchema>;
 export type PublicNearPayment = z.infer<typeof publicNearPaymentSchema>;
 
+const evmAddressSchema = z
+  .string()
+  .regex(/^0x[0-9a-f]{40}$/)
+  .transform((value) => value as `0x${string}`);
+const vaultBindingSchema = z
+  .object({
+    organizationId: z.string().min(1),
+    chainId: z.number().int().positive(),
+    factoryAddress: evmAddressSchema,
+    vaultAddress: evmAddressSchema,
+    ownerAddress: evmAddressSchema,
+    assetId: z.string().min(1),
+    organizationCommitment: z.string().regex(/^0x[0-9a-f]{64}$/),
+    fromBlock: z.string().regex(/^\d+$/),
+    cashSyncedBlock: z.string().regex(/^\d+$/).nullable(),
+    verifiedAt: z.iso.datetime(),
+  })
+  .strict();
+const vaultOverviewSchema = z
+  .object({
+    binding: vaultBindingSchema.nullable(),
+    asset: z
+      .object({
+        assetId: z.string().min(1),
+        symbol: z.string().min(1),
+        decimals: z.number().int().min(0).max(36),
+      })
+      .strict()
+      .nullable(),
+    organizationCommitment: z
+      .string()
+      .regex(/^0x[0-9a-f]{64}$/)
+      .transform((value) => value as `0x${string}`),
+    chainId: z.number().int().positive().nullable(),
+    factoryAddress: evmAddressSchema.nullable(),
+    tokenAddress: evmAddressSchema.nullable(),
+    agentAddress: evmAddressSchema.nullable(),
+    liveEnabled: z.boolean(),
+  })
+  .strict();
+const payeeSchema = z
+  .object({
+    id: z.uuid(),
+    organizationId: z.string().min(1),
+    vendorRef: z.string().min(1),
+    address: evmAddressSchema,
+    pendingAddress: evmAddressSchema.nullable(),
+    status: z.enum([
+      "PENDING_FIRST_APPROVAL",
+      "PINNED",
+      "ADDRESS_CHANGED_HOLD",
+    ]),
+    pinnedAt: z.iso.datetime().nullable(),
+  })
+  .strict();
+const vendorBillSchema = z
+  .object({
+    id: z.uuid(),
+    organizationId: z.string().min(1),
+    payeeId: z.uuid(),
+    billKey: z
+      .string()
+      .regex(/^0x[0-9a-f]{64}$/)
+      .transform((value) => value as `0x${string}`),
+    payeeAddress: evmAddressSchema,
+    assetId: z.string().min(1),
+    amountAtomic: z.string().regex(/^[1-9]\d*$/),
+    documentSha256: z.string().regex(/^[0-9a-f]{64}$/),
+    dueAt: z.iso.datetime().nullable(),
+    status: z.enum([
+      "HELD",
+      "QUEUED",
+      "BOOKED",
+      "PROPOSED",
+      "PAID",
+      "CANCELLED",
+      "UNKNOWN",
+    ]),
+    routeReasons: z.array(z.string()),
+    pendingAction: z.enum(["BOOK", "AUTOPAY", "PROPOSE"]).nullable(),
+    pendingTxHash: z.string().nullable(),
+    pendingSentAt: z.iso.datetime().nullable(),
+    paidTxHash: z.string().nullable(),
+    paidBy: z.enum(["AUTOPAID", "APPROVED"]).nullable(),
+    journalId: z.string().nullable(),
+    createdAt: z.iso.datetime(),
+  })
+  .strict();
+const queuedSchema = z.object({ queued: z.literal(true) }).strict();
+
+export type VaultOverview = z.infer<typeof vaultOverviewSchema>;
+export type VaultPayee = z.infer<typeof payeeSchema>;
+export type VendorBill = z.infer<typeof vendorBillSchema>;
+export type CreateBillInput = {
+  vendorRef: string;
+  address: string;
+  amountAtomic: string;
+  documentSha256: string;
+  dueAt?: string;
+};
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -1797,6 +1898,71 @@ export const cofferApi = {
       `/v1/orgs/${encodeURIComponent(organizationId)}/operations/reconciliation/${encodeURIComponent(caseId)}/recheck`,
       recheckSchema,
       { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() } },
+      true,
+    ),
+  vaultOverview: (organizationId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/vault`,
+      vaultOverviewSchema,
+    ),
+  bindVault: (
+    organizationId: string,
+    input: { vaultAddress: string; signature: string },
+  ) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/vault/binding`,
+      vaultBindingSchema,
+      { method: "POST", body: JSON.stringify(input) },
+      true,
+    ),
+  vaultPayees: (organizationId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/vault/payees`,
+      z.array(payeeSchema),
+    ),
+  confirmPayeeAddress: (
+    organizationId: string,
+    payeeId: string,
+    note: string,
+  ) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/vault/payees/${encodeURIComponent(payeeId)}/confirm-address`,
+      payeeSchema,
+      { method: "POST", body: JSON.stringify({ note }) },
+      true,
+    ),
+  vendorBills: (organizationId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/vault/bills`,
+      z.array(vendorBillSchema),
+    ),
+  createVendorBill: (
+    organizationId: string,
+    input: CreateBillInput,
+    idempotencyKey: string,
+  ) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/vault/bills`,
+      z.object({ bill: vendorBillSchema, replayed: z.boolean() }).strict(),
+      {
+        method: "POST",
+        body: JSON.stringify(input),
+        headers: { "Idempotency-Key": idempotencyKey },
+      },
+      true,
+    ),
+  refreshVendorBill: (organizationId: string, billId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/vault/bills/${encodeURIComponent(billId)}/refresh`,
+      queuedSchema,
+      { method: "POST" },
+      true,
+    ),
+  reconcileVendorBill: (organizationId: string, billId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/vault/bills/${encodeURIComponent(billId)}/reconcile`,
+      queuedSchema,
+      { method: "POST" },
       true,
     ),
 };
