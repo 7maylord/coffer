@@ -1292,10 +1292,50 @@ const vendorBillSchema = z
   })
   .strict();
 const queuedSchema = z.object({ queued: z.literal(true) }).strict();
+const bytes32Schema = z
+  .string()
+  .regex(/^0x[0-9a-f]{64}$/)
+  .transform((value) => value as `0x${string}`);
+const vaultInvoiceStatusSchema = z.enum([
+  "BOOKING",
+  "OPEN",
+  "PAID",
+  "CANCELLED",
+  "UNKNOWN",
+]);
+const vaultInvoiceSchema = z
+  .object({
+    id: z.uuid(),
+    invoiceId: z.uuid(),
+    status: vaultInvoiceStatusSchema,
+    invoiceKey: bytes32Schema,
+    docHash: bytes32Schema,
+    vaultAddress: evmAddressSchema,
+    amountAtomic: z.string().regex(/^[1-9]\d*$/),
+    paidTxHash: z.string().nullable(),
+    payerAddress: evmAddressSchema.nullable(),
+    paidAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+  })
+  .strict();
+const payableInvoiceSchema = z
+  .object({
+    chainId: z.number().int().positive(),
+    vaultAddress: evmAddressSchema,
+    tokenAddress: evmAddressSchema,
+    invoiceKey: bytes32Schema,
+    docHash: bytes32Schema,
+    amountAtomic: z.string().regex(/^[1-9]\d*$/),
+    status: vaultInvoiceStatusSchema,
+    paidTxHash: z.string().nullable(),
+  })
+  .strict();
 
 export type VaultOverview = z.infer<typeof vaultOverviewSchema>;
 export type VaultPayee = z.infer<typeof payeeSchema>;
 export type VendorBill = z.infer<typeof vendorBillSchema>;
+export type VaultInvoice = z.infer<typeof vaultInvoiceSchema>;
+export type PayableInvoice = z.infer<typeof payableInvoiceSchema>;
 export type CreateBillInput = {
   vendorRef: string;
   address: string;
@@ -1930,6 +1970,16 @@ export const cofferApi = {
       payeeSchema,
       { method: "POST", body: JSON.stringify({ note }) },
       true,
+    ),
+  vaultInvoices: (organizationId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/vault/invoices`,
+      z.array(vaultInvoiceSchema),
+    ),
+  publicInvoiceVault: (publicToken: string) =>
+    request(
+      `/v1/public/invoices/${encodeURIComponent(publicToken)}/vault`,
+      payableInvoiceSchema,
     ),
   vendorBills: (organizationId: string) =>
     request(

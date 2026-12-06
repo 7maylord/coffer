@@ -153,3 +153,162 @@ test("invalid hosted token fails closed without exposing invoice data", async ({
     page.getByRole("heading", { name: "Invoice unavailable." }),
   ).toBeVisible();
 });
+
+const vaultAddress = `0x${"d".repeat(40)}`;
+const usdcToken = `0x${"c".repeat(40)}`;
+const usdcAsset = `eip155:11142220:erc20:${usdcToken}`;
+
+function publicUsdcInvoice() {
+  return {
+    invoiceNumber: "INV-2026-0050",
+    status: "ISSUED",
+    paymentState: "UNPAID",
+    currency: usdcAsset,
+    totalAmountAtomic: "75000000",
+    verifiedReceivedAtomic: "0",
+    outstandingAmountAtomic: "75000000",
+    payeeDestination: vaultAddress,
+    lineItems: [{ description: "Design work", amountAtomic: "75000000" }],
+    dueDate: "2026-12-30T23:59:59.000Z",
+  };
+}
+
+function payable(status: "BOOKING" | "OPEN") {
+  return {
+    chainId: 11142220,
+    vaultAddress,
+    tokenAddress: usdcToken,
+    invoiceKey: `0x${"3".repeat(64)}`,
+    docHash: `0x${"4".repeat(64)}`,
+    amountAtomic: "75000000",
+    status,
+    paidTxHash: null,
+  };
+}
+
+test("a vault invoice is paid from the customer's own wallet straight into the business vault", async ({
+  page,
+}) => {
+  await page.route(`**/api/coffer/v1/public/invoices/${token}`, (route) =>
+    route.fulfill({ status: 200, json: publicUsdcInvoice() }),
+  );
+  await page.route(`**/api/coffer/v1/public/invoices/${token}/vault`, (route) =>
+    route.fulfill({ status: 200, json: payable("OPEN") }),
+  );
+  await page.goto(`/pay/${token}`);
+  await expect(
+    page.getByRole("button", { name: /Pay with wallet/ }),
+  ).toBeEnabled();
+  await expect(page.getByText("75 USDC")).toBeVisible();
+  await expect(page.getByText(vaultAddress).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /NEAR/ })).toHaveCount(0);
+});
+
+test("an invoice still being registered on Celo cannot be paid yet", async ({
+  page,
+}) => {
+  await page.route(`**/api/coffer/v1/public/invoices/${token}`, (route) =>
+    route.fulfill({ status: 200, json: publicUsdcInvoice() }),
+  );
+  await page.route(`**/api/coffer/v1/public/invoices/${token}/vault`, (route) =>
+    route.fulfill({ status: 200, json: payable("BOOKING") }),
+  );
+  await page.goto(`/pay/${token}`);
+  await expect(
+    page.getByText(/Registering this invoice on Celo/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Pay with wallet/ }),
+  ).toHaveCount(0);
+});
+
+test("with a bound vault, staff bill in USDC and the vault is the only possible recipient", async ({
+  context,
+  page,
+}) => {
+  await context.addCookies([
+    {
+      name: "coffer_csrf",
+      value: "c".repeat(43),
+      domain: "127.0.0.1",
+      path: "/",
+      sameSite: "Strict",
+    },
+  ]);
+  await authenticated(page);
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/vault`, (route) =>
+    route.fulfill({
+      status: 200,
+      json: {
+        binding: {
+          organizationId: orgId,
+          chainId: 11142220,
+          factoryAddress: `0x${"f".repeat(40)}`,
+          vaultAddress,
+          ownerAddress: `0x${"b".repeat(40)}`,
+          assetId: usdcAsset,
+          organizationCommitment: `0x${"e".repeat(64)}`,
+          fromBlock: "100",
+          cashSyncedBlock: null,
+          verifiedAt: "2026-12-06T10:00:00.000Z",
+        },
+        asset: { assetId: usdcAsset, symbol: "USDC", decimals: 6 },
+        organizationCommitment: `0x${"e".repeat(64)}`,
+        chainId: 11142220,
+        factoryAddress: `0x${"f".repeat(40)}`,
+        tokenAddress: usdcToken,
+        agentAddress: `0x${"9".repeat(40)}`,
+        liveEnabled: true,
+      },
+    }),
+  );
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/vault/invoices`, (route) =>
+    route.fulfill({ status: 200, json: [] }),
+  );
+  let sent: Record<string, unknown> | undefined;
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/invoices`, async (route) => {
+    if (route.request().method() === "POST") {
+      sent = await route.request().postDataJSON();
+      await route.fulfill({
+        status: 201,
+        json: {
+          invoice: {
+            ...invoice(),
+            currency: usdcAsset,
+            totalAmountAtomic: "12500000",
+            outstandingAmountAtomic: "12500000",
+            payeeDestination: vaultAddress,
+            lineItems: [
+              { description: "Design work", amountAtomic: "12500000" },
+            ],
+          },
+          publicToken: token,
+        },
+      });
+      return;
+    }
+    await route.fulfill({ status: 200, json: [] });
+  });
+
+  await page.goto("/invoices");
+  await page.getByRole("button", { name: "Create invoice" }).click();
+  await expect(page.getByRole("combobox", { name: /^Paid in/ })).toHaveValue(
+    usdcAsset,
+  );
+  await expect(page.getByLabel("Paid into", { exact: true })).toHaveValue(
+    vaultAddress,
+  );
+  await expect(page.getByLabel("NEAR recipient")).toHaveCount(0);
+  await page.getByLabel("Invoice number").fill("INV-2026-0050");
+  await page.getByLabel("Due date").fill("2026-12-30");
+  await page.getByLabel("Customer name").fill("Ada Customer");
+  await page.getByLabel("Line item").fill("Design work");
+  await page.getByLabel("Amount · USDC").fill("12.5");
+  await page.getByRole("button", { name: "Create draft" }).click();
+  await expect.poll(() => sent).toBeTruthy();
+  expect(sent).toMatchObject({
+    currency: usdcAsset,
+    payeeDestination: vaultAddress,
+    lineItems: [{ description: "Design work", amountAtomic: "12500000" }],
+  });
+});

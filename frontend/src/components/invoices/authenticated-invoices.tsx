@@ -11,6 +11,8 @@ import {
   cofferApi,
   type CreateInvoiceInput,
   type Invoice,
+  type VaultInvoice,
+  type VaultOverview,
 } from "@/lib/coffer-api";
 import { assetLabel, formatAtomic, parseAtomic } from "@/lib/atomic";
 import { canWriteInvoices } from "@/lib/workspace-access";
@@ -27,9 +29,18 @@ type DraftValues = {
   amount: string;
   dueDate: string;
   payeeDestination: string;
+  currency: string;
 };
 
-const emptyDraft = (): DraftValues => ({
+const onChainLabel: Record<VaultInvoice["status"], string> = {
+  BOOKING: "Registering on Celo",
+  OPEN: "Payable on Celo",
+  PAID: "Paid into vault",
+  CANCELLED: "Withdrawn on Celo",
+  UNKNOWN: "Unknown · needs reconcile",
+};
+
+const emptyDraft = (currency = CURRENCY): DraftValues => ({
   invoiceNumber: `INV-${new Date().getUTCFullYear()}-`,
   customer: "",
   email: "",
@@ -37,6 +48,7 @@ const emptyDraft = (): DraftValues => ({
   amount: "",
   dueDate: "",
   payeeDestination: "",
+  currency,
 });
 
 function message(error: unknown): string {
@@ -78,7 +90,14 @@ export function AuthenticatedInvoices() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [vault, setVault] = useState<VaultOverview | null>(null);
+  const [onChain, setOnChain] = useState<Record<string, VaultInvoice>>({});
   const organizationId = currentOrganization?.id;
+  // Invoices in the vault's asset are paid on chain straight into the vault, so the vault is their recipient.
+  const vaultAsset = vault?.binding?.assetId ?? null;
+  const vaultAddress = vault?.binding?.vaultAddress ?? null;
+  const intoVault = (currency: string) =>
+    vaultAsset !== null && currency === vaultAsset;
   const canWrite = currentOrganization
     ? canWriteInvoices(currentOrganization.role)
     : false;
@@ -92,6 +111,7 @@ export function AuthenticatedInvoices() {
     setError("");
     try {
       setInvoices(await cofferApi.invoices(organizationId));
+      void loadVault(organizationId);
     } catch (cause) {
       setError(message(cause));
     } finally {
@@ -99,9 +119,20 @@ export function AuthenticatedInvoices() {
     }
   };
 
+  /** Optional: a workspace without a bound vault (or a server without Celo) simply has no on-chain invoices. */
+  const loadVault = async (orgId: string) => {
+    const [overview, rows] = await Promise.all([
+      cofferApi.vaultOverview(orgId).catch(() => null),
+      cofferApi.vaultInvoices(orgId).catch(() => []),
+    ]);
+    setVault(overview);
+    setOnChain(Object.fromEntries(rows.map((row) => [row.invoiceId, row])));
+  };
+
   useEffect(() => {
     if (!organizationId) return;
     let active = true;
+    void loadVault(organizationId);
     cofferApi
       .invoices(organizationId)
       .then((next) => {
@@ -151,6 +182,7 @@ export function AuthenticatedInvoices() {
         : "",
       dueDate: invoice.dueDate.slice(0, 10),
       payeeDestination: invoice.payeeDestination,
+      currency: invoice.currency,
     });
     setEditor("edit");
     setError("");
@@ -158,8 +190,11 @@ export function AuthenticatedInvoices() {
 
   const input = (): CreateInvoiceInput => ({
     invoiceNumber: values.invoiceNumber.trim(),
-    currency: CURRENCY,
-    payeeDestination: values.payeeDestination.trim(),
+    currency: values.currency,
+    payeeDestination:
+      intoVault(values.currency) && vaultAddress
+        ? vaultAddress
+        : values.payeeDestination.trim(),
     customer: {
       displayName: values.customer.trim(),
       ...(values.email.trim() ? { email: values.email.trim() } : {}),
@@ -167,7 +202,7 @@ export function AuthenticatedInvoices() {
     lineItems: [
       {
         description: values.description.trim(),
-        amountAtomic: parseAtomic(values.amount, decimalsFor(CURRENCY)),
+        amountAtomic: parseAtomic(values.amount, decimalsFor(values.currency)),
       },
     ],
     metadata: {},
@@ -247,7 +282,7 @@ export function AuthenticatedInvoices() {
             <button
               className="button dark"
               onClick={() => {
-                setValues(emptyDraft());
+                setValues(emptyDraft(vaultAsset ?? CURRENCY));
                 setSelectedId(null);
                 setEditor("create");
                 setError("");
@@ -335,7 +370,7 @@ export function AuthenticatedInvoices() {
           title={editor === "edit" ? "Refine the draft." : "A clear request."}
           close={() => setEditor(null)}
         >
-          <span className="eyebrow">EXACT AMOUNTS · NEAR</span>
+          <span className="eyebrow">EXACT AMOUNTS</span>
           <form className="form-stack" onSubmit={(event) => void submit(event)}>
             <div className="form-grid">
               <label>
@@ -393,9 +428,25 @@ export function AuthenticatedInvoices() {
                 }
               />
             </label>
+            {vaultAsset && (
+              <label>
+                Paid in
+                <select
+                  value={values.currency}
+                  onChange={(event) =>
+                    setValues({ ...values, currency: event.target.value })
+                  }
+                >
+                  <option value={vaultAsset}>
+                    USDC on Celo · paid into your vault
+                  </option>
+                  <option value={CURRENCY}>NEAR · testnet</option>
+                </select>
+              </label>
+            )}
             <div className="form-grid">
               <label>
-                Amount · NEAR
+                Amount · {intoVault(values.currency) ? "USDC" : "NEAR"}
                 <input
                   required
                   inputMode="decimal"
@@ -406,21 +457,28 @@ export function AuthenticatedInvoices() {
                   }
                 />
               </label>
-              <label>
-                NEAR recipient
-                <input
-                  required
-                  maxLength={200}
-                  placeholder="treasury.testnet"
-                  value={values.payeeDestination}
-                  onChange={(event) =>
-                    setValues({
-                      ...values,
-                      payeeDestination: event.target.value,
-                    })
-                  }
-                />
-              </label>
+              {intoVault(values.currency) ? (
+                <label>
+                  Paid into
+                  <input readOnly value={vaultAddress ?? ""} />
+                </label>
+              ) : (
+                <label>
+                  NEAR recipient
+                  <input
+                    required
+                    maxLength={200}
+                    placeholder="treasury.testnet"
+                    value={values.payeeDestination}
+                    onChange={(event) =>
+                      setValues({
+                        ...values,
+                        payeeDestination: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+              )}
             </div>
             <p className="quiet-note">
               <Icon name="shield" size={16} />
@@ -513,6 +571,12 @@ export function AuthenticatedInvoices() {
                   <dt>Revision</dt>
                   <dd>{selected.revision}</dd>
                 </div>
+                {onChain[selected.id] && (
+                  <div>
+                    <dt>On Celo</dt>
+                    <dd>{onChainLabel[onChain[selected.id]!.status]}</dd>
+                  </div>
+                )}
               </dl>
               {selected.paymentAttempts.length ? (
                 selected.paymentAttempts.map((attempt) => (

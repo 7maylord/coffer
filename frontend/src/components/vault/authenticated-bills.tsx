@@ -7,13 +7,6 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import {
-  createPublicClient,
-  createWalletClient,
-  custom,
-  defineChain,
-  type EIP1193Provider,
-} from "viem";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Icon } from "@/components/coffer/icon";
 import { StateToast } from "@/components/ui/state-toast";
@@ -27,6 +20,7 @@ import {
 } from "@/lib/coffer-api";
 import {
   bindingMessage,
+  connectWallet,
   createdVault,
   documentSha256,
   erc20Abi,
@@ -56,31 +50,6 @@ function errorMessage(error: unknown): string {
   }
   if (error instanceof Error && error.message) return error.message;
   return "The request could not be completed.";
-}
-
-/** The browser wallet (MetaMask, MiniPay, …) on the vault's chain. Only ever called from a click. */
-async function connectWallet(chainId: number) {
-  const provider = (window as { ethereum?: EIP1193Provider }).ethereum;
-  if (!provider)
-    throw new Error(
-      "No browser wallet found. Open Coffer in MiniPay or a wallet browser.",
-    );
-  const chain = defineChain({
-    id: chainId,
-    name: `eip155:${chainId}`,
-    nativeCurrency: { name: "CELO", symbol: "CELO", decimals: 18 },
-    rpcUrls: { default: { http: [] } },
-  });
-  const probe = createWalletClient({ transport: custom(provider) });
-  const [account] = await probe.requestAddresses();
-  if (!account) throw new Error("The wallet did not share an account.");
-  if ((await probe.getChainId()) !== chainId)
-    await probe.switchChain({ id: chainId });
-  return {
-    account,
-    wallet: createWalletClient({ account, chain, transport: custom(provider) }),
-    client: createPublicClient({ chain, transport: custom(provider) }),
-  };
 }
 
 type Connected = Awaited<ReturnType<typeof connectWallet>>;

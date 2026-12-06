@@ -36,5 +36,8 @@ export function assetLabel(assetId: string): string {
   if (assetId === "mock:near:usdc") return "Mock USDC · NEAR";
   if (assetId === "mock:base:usdc") return "Mock USDC · Base";
   if (assetId === "near:testnet:native") return "NEAR · testnet";
+  // ponytail: vaults hold only the configured USDC; read the token symbol if other tokens are allowed.
+  if (/^eip155:(42220|11142220|31337):erc20:/.test(assetId))
+    return "USDC · Celo";
   return assetId;
 }

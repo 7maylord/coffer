@@ -1,4 +1,14 @@
-import { decodeEventLog, parseAbi, type Hex, type Log } from "viem";
+import {
+  createPublicClient,
+  createWalletClient,
+  custom,
+  decodeEventLog,
+  defineChain,
+  parseAbi,
+  type EIP1193Provider,
+  type Hex,
+  type Log,
+} from "viem";
 
 export type Address = `0x${string}`;
 
@@ -13,6 +23,8 @@ export const vaultAbi = parseAbi([
   "function setLimits(uint96 perBillCap, uint96 weekCap)",
   "function setAgent(address agent)",
   "function withdraw(address to, uint256 amount)",
+  "function invoices(bytes32) view returns (uint96 amount, bytes32 docHash, uint8 status)",
+  "function payInvoice(bytes32 id)",
 ]);
 
 export const factoryAbi = parseAbi([
@@ -23,6 +35,8 @@ export const factoryAbi = parseAbi([
 export const erc20Abi = parseAbi([
   "function transfer(address to, uint256 amount) returns (bool)",
   "function balanceOf(address) view returns (uint256)",
+  "function allowance(address owner, address spender) view returns (uint256)",
+  "function approve(address spender, uint256 amount) returns (bool)",
 ]);
 
 export const ZERO_ADDRESS: Address =
@@ -103,4 +117,29 @@ export function routeReasonLabel(reason: string): string {
     POLICY_POLICY_MISSING: "No active policy",
   };
   return labels[reason] ?? reason.replaceAll("_", " ").toLowerCase();
+}
+
+/** The browser wallet (MetaMask, MiniPay, …) on the vault's chain. Only ever called from a click. */
+export async function connectWallet(chainId: number) {
+  const provider = (window as { ethereum?: EIP1193Provider }).ethereum;
+  if (!provider)
+    throw new Error(
+      "No browser wallet found. Open Coffer in MiniPay or a wallet browser.",
+    );
+  const chain = defineChain({
+    id: chainId,
+    name: `eip155:${chainId}`,
+    nativeCurrency: { name: "CELO", symbol: "CELO", decimals: 18 },
+    rpcUrls: { default: { http: [] } },
+  });
+  const probe = createWalletClient({ transport: custom(provider) });
+  const [account] = await probe.requestAddresses();
+  if (!account) throw new Error("The wallet did not share an account.");
+  if ((await probe.getChainId()) !== chainId)
+    await probe.switchChain({ id: chainId });
+  return {
+    account,
+    wallet: createWalletClient({ account, chain, transport: custom(provider) }),
+    client: createPublicClient({ chain, transport: custom(provider) }),
+  };
 }
