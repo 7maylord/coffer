@@ -68,6 +68,12 @@ jobs:
       LIVE_TRANSFERS_ENABLED: "false"
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      # The vault integration test deploys the Solidity contracts to a local anvil chain.
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.1
       - uses: pnpm/action-setup@v4
         with:
           version: 10.25.0
