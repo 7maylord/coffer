@@ -1,0 +1,452 @@
+import {
+  createPublicClient,
+  createWalletClient,
+  decodeEventLog,
+  defineChain,
+  encodeFunctionData,
+  http,
+  keccak256,
+  parseAbi,
+  type Hex,
+  type PublicClient,
+  type TransactionSerializable,
+  type WalletClient,
+} from 'viem';
+import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
+
+export type Address = `0x${string}`;
+
+export const vaultAbi = parseAbi([
+  'function owner() view returns (address)',
+  'function token() view returns (address)',
+  'function orgCommitment() view returns (bytes32)',
+  'function agent() view returns (address)',
+  'function perBillCap() view returns (uint96)',
+  'function weekCap() view returns (uint96)',
+  'function spent() view returns (uint96)',
+  'function weekStart() view returns (uint64)',
+  'function allowed(address) view returns (bool)',
+  'function bills(bytes32) view returns (address payee, uint96 amount, bytes32 docHash, uint8 status)',
+  'function book(bytes32 id, address payee, uint96 amount, bytes32 docHash)',
+  'function autopay(bytes32 id)',
+  'function propose(bytes32 id, string reason)',
+  'event Autopaid(bytes32 indexed id, address indexed payee, uint96 amount, uint96 spentThisWeek)',
+  'event Approved(bytes32 indexed id, address indexed payee, uint96 amount)',
+]);
+const factoryAbi = parseAbi(['function isVault(address) view returns (bool)']);
+const erc20Abi = parseAbi([
+  'function decimals() view returns (uint8)',
+  'function symbol() view returns (string)',
+  'function balanceOf(address) view returns (uint256)',
+  'event Transfer(address indexed from, address indexed to, uint256 value)',
+]);
+
+/** Matches CofferPayVault.Status. */
+export const onChainBillStatus = [
+  'NONE',
+  'BOOKED',
+  'PAID',
+  'CANCELLED',
+] as const;
+export type OnChainBillStatus = (typeof onChainBillStatus)[number];
+
+export interface VaultState {
+  owner: Address;
+  token: Address;
+  orgCommitment: Hex;
+  agent: Address;
+  perBillCap: bigint;
+  weekCap: bigint;
+  spent: bigint;
+  weekStart: bigint;
+}
+
+export interface OnChainBill {
+  payee: Address;
+  amount: bigint;
+  docHash: Hex;
+  status: OnChainBillStatus;
+}
+
+export interface PaymentEvent {
+  kind: 'AUTOPAID' | 'APPROVED';
+  billKey: Hex;
+  payee: Address;
+  amount: bigint;
+  txHash: Hex;
+  blockNumber: bigint;
+}
+
+export type VaultCall =
+  | {
+      fn: 'book';
+      billKey: Hex;
+      payee: Address;
+      amount: bigint;
+      docHash: Hex;
+    }
+  | { fn: 'autopay'; billKey: Hex }
+  | { fn: 'propose'; billKey: Hex; reason: string };
+
+export interface VaultReceipt {
+  status: 'success' | 'reverted';
+  blockNumber: bigint;
+  payments: PaymentEvent[];
+}
+
+export interface VaultChain {
+  chainId(): Promise<number>;
+  agentAddress(): Address;
+  isVault(factory: Address, vault: Address): Promise<boolean>;
+  vaultState(vault: Address): Promise<VaultState>;
+  payeeAllowed(vault: Address, payee: Address): Promise<boolean>;
+  bill(vault: Address, billKey: Hex): Promise<OnChainBill>;
+  token(address: Address): Promise<{ symbol: string; decimals: number }>;
+  verifySignature(
+    address: Address,
+    message: string,
+    signature: Hex,
+  ): Promise<boolean>;
+  latestBlock(): Promise<bigint>;
+  finalizedBlock(): Promise<bigint>;
+  /** Sign without sending, so the hash is stored before anything reaches the network. */
+  sign(vault: Address, call: VaultCall): Promise<{ hash: Hex; raw: Hex }>;
+  broadcast(raw: Hex): Promise<void>;
+  receipt(vault: Address, hash: Hex): Promise<VaultReceipt | null>;
+  paymentEvent(
+    vault: Address,
+    billKey: Hex,
+    fromBlock: bigint,
+  ): Promise<PaymentEvent | null>;
+  tokenBalance(
+    token: Address,
+    holder: Address,
+    blockNumber: bigint,
+  ): Promise<bigint>;
+  /** Token transfers into or out of `holder` in [fromBlock, toBlock], in chain order. */
+  tokenTransfers(
+    token: Address,
+    holder: Address,
+    fromBlock: bigint,
+    toBlock: bigint,
+  ): Promise<TokenTransfer[]>;
+}
+
+export interface TokenTransfer {
+  txHash: Hex;
+  blockNumber: bigint;
+  logIndex: number;
+  from: Address;
+  to: Address;
+  value: bigint;
+}
+
+export const VAULT_CHAIN = Symbol('VAULT_CHAIN');
+
+export class ViemVaultChain implements VaultChain {
+  private readonly client: PublicClient;
+  private readonly wallet: WalletClient;
+  private readonly account: PrivateKeyAccount;
+
+  constructor(config: {
+    rpcUrl: string;
+    chainId: number;
+    agentPrivateKey: Hex;
+  }) {
+    const chain = defineChain({
+      id: config.chainId,
+      name: `eip155:${config.chainId}`,
+      nativeCurrency: { name: 'CELO', symbol: 'CELO', decimals: 18 },
+      rpcUrls: { default: { http: [config.rpcUrl] } },
+    });
+    this.account = privateKeyToAccount(config.agentPrivateKey);
+    this.client = createPublicClient({
+      chain,
+      transport: http(config.rpcUrl, { timeout: 15_000 }),
+    });
+    this.wallet = createWalletClient({
+      chain,
+      account: this.account,
+      transport: http(config.rpcUrl, { timeout: 15_000 }),
+    });
+  }
+
+  chainId() {
+    return this.client.getChainId();
+  }
+
+  agentAddress() {
+    return this.account.address.toLowerCase() as Address;
+  }
+
+  isVault(factory: Address, vault: Address) {
+    return this.client.readContract({
+      address: factory,
+      abi: factoryAbi,
+      functionName: 'isVault',
+      args: [vault],
+    });
+  }
+
+  async vaultState(vault: Address): Promise<VaultState> {
+    const read = <
+      F extends
+        | 'owner'
+        | 'token'
+        | 'orgCommitment'
+        | 'agent'
+        | 'perBillCap'
+        | 'weekCap'
+        | 'spent'
+        | 'weekStart',
+    >(
+      functionName: F,
+    ) =>
+      this.client.readContract({ address: vault, abi: vaultAbi, functionName });
+    const [
+      owner,
+      token,
+      orgCommitment,
+      agent,
+      perBillCap,
+      weekCap,
+      spent,
+      weekStart,
+    ] = await Promise.all([
+      read('owner'),
+      read('token'),
+      read('orgCommitment'),
+      read('agent'),
+      read('perBillCap'),
+      read('weekCap'),
+      read('spent'),
+      read('weekStart'),
+    ]);
+    return {
+      owner: lower(owner as Address),
+      token: lower(token as Address),
+      orgCommitment: orgCommitment as Hex,
+      agent: lower(agent as Address),
+      perBillCap: perBillCap as bigint,
+      weekCap: weekCap as bigint,
+      spent: spent as bigint,
+      weekStart: weekStart as bigint,
+    };
+  }
+
+  payeeAllowed(vault: Address, payee: Address) {
+    return this.client.readContract({
+      address: vault,
+      abi: vaultAbi,
+      functionName: 'allowed',
+      args: [payee],
+    });
+  }
+
+  async bill(vault: Address, billKey: Hex): Promise<OnChainBill> {
+    const [payee, amount, docHash, status] = await this.client.readContract({
+      address: vault,
+      abi: vaultAbi,
+      functionName: 'bills',
+      args: [billKey],
+    });
+    const named = onChainBillStatus[status];
+    if (!named) throw new Error('Unknown on-chain bill status');
+    return { payee: lower(payee), amount, docHash, status: named };
+  }
+
+  async token(address: Address) {
+    const [symbol, decimals] = await Promise.all([
+      this.client.readContract({
+        address,
+        abi: erc20Abi,
+        functionName: 'symbol',
+      }),
+      this.client.readContract({
+        address,
+        abi: erc20Abi,
+        functionName: 'decimals',
+      }),
+    ]);
+    return { symbol, decimals };
+  }
+
+  /** EOA, ERC-1271 and ERC-6492 signatures, so smart-account owners can bind too. */
+  verifySignature(address: Address, message: string, signature: Hex) {
+    return this.client.verifyMessage({ address, message, signature });
+  }
+
+  latestBlock() {
+    return this.client.getBlockNumber();
+  }
+
+  async finalizedBlock() {
+    return (await this.client.getBlock({ blockTag: 'finalized' })).number;
+  }
+
+  async sign(vault: Address, call: VaultCall) {
+    const data =
+      call.fn === 'book'
+        ? encodeFunctionData({
+            abi: vaultAbi,
+            functionName: 'book',
+            args: [call.billKey, call.payee, call.amount, call.docHash],
+          })
+        : call.fn === 'autopay'
+          ? encodeFunctionData({
+              abi: vaultAbi,
+              functionName: 'autopay',
+              args: [call.billKey],
+            })
+          : encodeFunctionData({
+              abi: vaultAbi,
+              functionName: 'propose',
+              args: [call.billKey, call.reason],
+            });
+    // ponytail: nonce from the node's pending count; one processor instance only. Add a nonce manager to scale out.
+    const request = await this.wallet.prepareTransactionRequest({
+      account: this.account,
+      chain: this.wallet.chain,
+      to: vault,
+      data,
+    });
+    const raw = await this.account.signTransaction(
+      request as TransactionSerializable,
+    );
+    return { hash: keccak256(raw), raw };
+  }
+
+  async broadcast(raw: Hex) {
+    await this.client.sendRawTransaction({ serializedTransaction: raw });
+  }
+
+  async receipt(vault: Address, hash: Hex): Promise<VaultReceipt | null> {
+    try {
+      const receipt = await this.client.getTransactionReceipt({ hash });
+      return {
+        status: receipt.status,
+        blockNumber: receipt.blockNumber,
+        payments: receipt.logs.flatMap((log) =>
+          lower(log.address) === lower(vault)
+            ? paymentFromLog(log, hash, receipt.blockNumber)
+            : [],
+        ),
+      };
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.name === 'TransactionReceiptNotFoundError'
+      )
+        return null;
+      throw error;
+    }
+  }
+
+  async paymentEvent(vault: Address, billKey: Hex, fromBlock: bigint) {
+    const query = {
+      address: vault,
+      abi: vaultAbi,
+      args: { id: billKey },
+      fromBlock,
+      toBlock: 'finalized',
+    } as const;
+    const logs = (
+      await Promise.all([
+        this.client.getContractEvents({ ...query, eventName: 'Autopaid' }),
+        this.client.getContractEvents({ ...query, eventName: 'Approved' }),
+      ])
+    ).flat();
+    const found = logs.flatMap((log) =>
+      paymentFromLog(log, log.transactionHash, log.blockNumber),
+    );
+    if (found.length > 1)
+      throw new Error('More than one payment event for a bill');
+    return found[0] ?? null;
+  }
+
+  tokenBalance(token: Address, holder: Address, blockNumber: bigint) {
+    return this.client.readContract({
+      address: token,
+      abi: erc20Abi,
+      functionName: 'balanceOf',
+      args: [holder],
+      blockNumber,
+    });
+  }
+
+  async tokenTransfers(
+    token: Address,
+    holder: Address,
+    fromBlock: bigint,
+    toBlock: bigint,
+  ) {
+    if (fromBlock > toBlock) return [];
+    const query = {
+      address: token,
+      abi: erc20Abi,
+      eventName: 'Transfer',
+      fromBlock,
+      toBlock,
+    } as const;
+    // ponytail: one getLogs range per call; chunk the range if a provider caps it.
+    const [incoming, outgoing] = await Promise.all([
+      this.client.getContractEvents({ ...query, args: { to: holder } }),
+      this.client.getContractEvents({ ...query, args: { from: holder } }),
+    ]);
+    const seen = new Set<string>();
+    return [...incoming, ...outgoing]
+      .filter((log) => {
+        const key = `${log.transactionHash}:${log.logIndex}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map((log) => ({
+        txHash: log.transactionHash,
+        blockNumber: log.blockNumber,
+        logIndex: log.logIndex,
+        from: lower(log.args.from!),
+        to: lower(log.args.to!),
+        value: log.args.value!,
+      }))
+      .sort((a, b) =>
+        a.blockNumber === b.blockNumber
+          ? a.logIndex - b.logIndex
+          : a.blockNumber < b.blockNumber
+            ? -1
+            : 1,
+      );
+  }
+}
+
+function paymentFromLog(
+  log: { data: Hex; topics: readonly Hex[] },
+  txHash: Hex,
+  blockNumber: bigint,
+): PaymentEvent[] {
+  try {
+    const event = decodeEventLog({
+      abi: vaultAbi,
+      data: log.data,
+      topics: log.topics as [Hex, ...Hex[]],
+    });
+    if (event.eventName !== 'Autopaid' && event.eventName !== 'Approved')
+      return [];
+    return [
+      {
+        kind: event.eventName === 'Autopaid' ? 'AUTOPAID' : 'APPROVED',
+        billKey: event.args.id,
+        payee: lower(event.args.payee),
+        amount: event.args.amount,
+        txHash,
+        blockNumber,
+      },
+    ];
+  } catch {
+    return [];
+  }
+}
+
+function lower(address: Address): Address {
+  return address.toLowerCase() as Address;
+}

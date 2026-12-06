@@ -202,6 +202,9 @@ model Organization {
   agentPurchases           AgentPurchase[]
   payrollAnalysisRuns      PayrollAnalysisRun[]
   intentsSwaps             IntentsSwap[]
+  payVaultBinding          PayVaultBinding?
+  payees                   Payee[]
+  vendorBills              VendorBill[]
 }
 
 model Membership {
@@ -1134,4 +1137,94 @@ model PolicyContractBinding {
   organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   @@unique([network, contractAccountId])
+}
+
+enum PayeeStatus {
+  PENDING_FIRST_APPROVAL
+  PINNED
+  ADDRESS_CHANGED_HOLD
+}
+
+enum VendorBillStatus {
+  HELD
+  QUEUED
+  BOOKED
+  PROPOSED
+  PAID
+  CANCELLED
+  UNKNOWN
+}
+
+model PayVaultBinding {
+  id                     String       @id @default(uuid()) @db.Uuid
+  organizationId         String       @unique @db.Uuid
+  chainId                Int
+  factoryAddress         String
+  vaultAddress           String
+  ownerAddress           String
+  assetId                String
+  organizationCommitment String
+  ownerSignature         String
+  fromBlock              Decimal      @db.Decimal(78, 0)
+  cashSyncedBlock        Decimal?     @db.Decimal(78, 0)
+  verifiedAt             DateTime
+  createdAt              DateTime     @default(now())
+  organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([chainId, vaultAddress])
+}
+
+model Payee {
+  id                   String       @id @default(uuid()) @db.Uuid
+  organizationId       String       @db.Uuid
+  vendorRef            String
+  address              String
+  pendingAddress       String?
+  status               PayeeStatus  @default(PENDING_FIRST_APPROVAL)
+  pinnedAt             DateTime?
+  addressConfirmedById String?      @db.Uuid
+  addressConfirmedAt   DateTime?
+  version              Int          @default(1)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  bills                VendorBill[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, vendorRef])
+  @@index([organizationId, status])
+}
+
+model VendorBill {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @db.Uuid
+  payeeId        String           @db.Uuid
+  billKey        String           @unique
+  payeeAddress   String
+  assetId        String
+  amountAtomic   Decimal          @db.Decimal(78, 0)
+  documentSha256 String
+  dueAt          DateTime?
+  status         VendorBillStatus
+  routeReasons   Json             @default("[]")
+  pendingAction  String?
+  pendingTxHash  String?
+  pendingSentAt  DateTime?
+  paidTxHash     String?
+  paidAt         DateTime?
+  paidBy         String?
+  journalId      String?          @db.Uuid
+  idempotencyKey String
+  requestDigest  String
+  createdById    String           @db.Uuid
+  version        Int              @default(1)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  payee          Payee            @relation(fields: [payeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, status, createdAt])
+  @@index([payeeId, status])
 }

@@ -20,6 +20,7 @@ import { AutomationModule } from './automation/automation.module.js';
 import { PayrollModule } from './payroll/payroll.module.js';
 import { OperationsModule } from './operations/operations.module.js';
 import { TreasuryWorkflowModule } from './treasury/treasury-workflow.module.js';
+import { VaultModule } from './vault/vault.module.js';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { TreasuryWorkflowModule } from './treasury/treasury-workflow.module.js';
     PayrollModule,
     OperationsModule,
     TreasuryWorkflowModule,
+    VaultModule,
   ],
   controllers: [AppController, HealthController],
   providers: [

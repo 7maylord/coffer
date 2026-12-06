@@ -1,4 +1,8 @@
-export type SettlementAdapterId = 'mock' | 'near-testnet' | 'near-intents';
+export type SettlementAdapterId =
+  | 'mock'
+  | 'near-testnet'
+  | 'near-intents'
+  | 'celo-vault';
 export type AssetEnvironment = 'mock' | 'testnet' | 'mainnet';
 export type AssetKind = 'native' | 'token';
 
@@ -86,6 +90,41 @@ export class AssetRegistry {
       kind: 'token',
       tokenContract: contractAccountId,
       testOnly: true,
+      discoverySource: 'verified-contract',
+    };
+    this.add(asset);
+    return { ...asset };
+  }
+
+  /** An ERC-20 on Celo whose decimals were read from the chain, as `eip155:<chainId>:erc20:<address>`. */
+  registerCeloToken(input: {
+    chainId: number;
+    address: string;
+    symbol: string;
+    decimals: number;
+    mainnet: boolean;
+  }): AssetDefinition {
+    if (
+      !Number.isInteger(input.chainId) ||
+      input.chainId <= 0 ||
+      !/^0x[0-9a-f]{40}$/.test(input.address) ||
+      !/^[A-Za-z0-9.]{1,16}$/.test(input.symbol) ||
+      !Number.isInteger(input.decimals) ||
+      input.decimals < 0 ||
+      input.decimals > 36
+    ) {
+      throw new AssetRegistryError('Invalid Celo token');
+    }
+    const asset: AssetDefinition = {
+      assetId: `eip155:${input.chainId}:erc20:${input.address}`,
+      adapter: 'celo-vault',
+      environment: input.mainnet ? 'mainnet' : 'testnet',
+      network: `eip155:${input.chainId}`,
+      symbol: input.symbol,
+      decimals: input.decimals,
+      kind: 'token',
+      tokenContract: input.address,
+      testOnly: !input.mainnet,
       discoverySource: 'verified-contract',
     };
     this.add(asset);

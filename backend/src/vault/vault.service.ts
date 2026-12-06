@@ -1,0 +1,285 @@
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import type { Hex } from 'viem';
+import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
+import { commitment } from '../policy/proposal-digest.js';
+import { AssetRegistry } from '../treasury/asset-registry.js';
+import { VAULT_CHAIN, type Address, type VaultChain } from './vault-chain.js';
+import {
+  VAULT_STORE,
+  VaultConflictError,
+  VaultNotFoundError,
+  type VaultStore,
+} from './vault.types.js';
+
+const UINT96_MAX = (1n << 96n) - 1n;
+
+export function organizationCommitmentHex(organizationId: string): Hex {
+  return `0x${commitment('coffer:organization:v1', organizationId).toString('hex')}`;
+}
+
+/** On-chain bill id: reveals neither the organization nor the database id. */
+export function billKeyFor(organizationId: string, billId: string): Hex {
+  return `0x${commitment('coffer:bill:v1', `${organizationId}:${billId}`).toString('hex')}`;
+}
+
+/** What the vault owner's wallet signs to bind their vault to this organization. */
+export function bindingMessage(input: {
+  organizationCommitment: Hex;
+  vaultAddress: Address;
+  chainId: number;
+  factoryAddress: Address;
+}): string {
+  return [
+    'Coffer vault binding',
+    `organization: ${input.organizationCommitment}`,
+    `vault: ${input.vaultAddress}`,
+    `chain: ${input.chainId}`,
+    `factory: ${input.factoryAddress}`,
+  ].join('\n');
+}
+
+export interface CreateBillInput {
+  vendorRef: string;
+  address: Address;
+  amountAtomic: string;
+  documentSha256: string;
+  dueAt: Date | null;
+}
+
+@Injectable()
+export class VaultService {
+  constructor(
+    @Inject(VAULT_STORE) private readonly store: VaultStore,
+    @Inject(AssetRegistry) private readonly assets: AssetRegistry,
+    @Inject(APP_ENVIRONMENT) private readonly environment: AppEnvironment,
+    @Optional()
+    @Inject(VAULT_CHAIN)
+    private readonly chain: VaultChain | null = null,
+  ) {}
+
+  /** What the owner's browser needs to create and bind a vault. */
+  async overview(organizationId: string) {
+    const binding = await this.store.binding(organizationId);
+    return {
+      binding,
+      organizationCommitment: organizationCommitmentHex(organizationId),
+      chainId: this.environment.CELO_CHAIN_ID ?? null,
+      factoryAddress: this.environment.CELO_VAULT_FACTORY ?? null,
+      tokenAddress: this.environment.CELO_USDC_ADDRESS ?? null,
+      agentAddress: this.chain?.agentAddress() ?? null,
+      liveEnabled: this.environment.CELO_VAULT_ENABLED,
+    };
+  }
+
+  async bind(
+    organizationId: string,
+    actorUserId: string,
+    input: { vaultAddress: Address; signature: Hex },
+  ) {
+    const { chain, chainId, factory, token } = this.settings();
+    const orgCommitment = organizationCommitmentHex(organizationId);
+    try {
+      if ((await chain.chainId()) !== chainId) throw new Error('Wrong chain');
+      if (!(await chain.isVault(factory, input.vaultAddress)))
+        throw new ForbiddenException('Not a vault from the configured factory');
+      const state = await chain.vaultState(input.vaultAddress);
+      if (state.orgCommitment.toLowerCase() !== orgCommitment)
+        throw new ForbiddenException(
+          'Vault was created for another organization',
+        );
+      if (state.token !== token)
+        throw new ForbiddenException('Vault holds an unsupported token');
+      const message = bindingMessage({
+        organizationCommitment: orgCommitment,
+        vaultAddress: input.vaultAddress,
+        chainId,
+        factoryAddress: factory,
+      });
+      if (!(await chain.verifySignature(state.owner, message, input.signature)))
+        throw new ForbiddenException('Signature is not from the vault owner');
+      const asset = await this.ensureAsset();
+      return await this.store.saveBinding({
+        organizationId,
+        actorUserId,
+        chainId,
+        factoryAddress: factory,
+        vaultAddress: input.vaultAddress,
+        ownerAddress: state.owner,
+        assetId: asset.assetId,
+        organizationCommitment: orgCommitment,
+        ownerSignature: input.signature,
+        // Bills are booked only after binding, so their payment events can't be older than this block.
+        fromBlock: await chain.latestBlock(),
+        verifiedAt: new Date(),
+      });
+    } catch (error) {
+      if (error instanceof ForbiddenException) throw error;
+      if (error instanceof VaultConflictError)
+        throw new ConflictException(error.message);
+      throw new ServiceUnavailableException('Vault could not be verified');
+    }
+  }
+
+  payees(organizationId: string) {
+    return this.store.payees(organizationId);
+  }
+
+  bills(organizationId: string) {
+    return this.store.bills(organizationId);
+  }
+
+  async createBill(
+    organizationId: string,
+    actorUserId: string,
+    idempotencyKey: string,
+    input: CreateBillInput,
+  ) {
+    const binding = await this.store.binding(organizationId);
+    if (!binding)
+      throw new ConflictException('Bind a vault before adding bills');
+    if (BigInt(input.amountAtomic) > UINT96_MAX)
+      throw new BadRequestException('Amount exceeds the vault limit');
+    const id = randomUUID();
+    const requestDigest = createHash('sha256')
+      .update(
+        JSON.stringify([
+          input.vendorRef,
+          input.address,
+          input.amountAtomic,
+          input.documentSha256,
+          input.dueAt?.toISOString() ?? null,
+        ]),
+      )
+      .digest('hex');
+    try {
+      return await this.store.createBill({
+        id,
+        organizationId,
+        actorUserId,
+        vendorRef: input.vendorRef,
+        address: input.address,
+        billKey: billKeyFor(organizationId, id),
+        assetId: binding.assetId,
+        amountAtomic: input.amountAtomic,
+        documentSha256: input.documentSha256,
+        dueAt: input.dueAt,
+        idempotencyKey,
+        requestDigest,
+      });
+    } catch (error) {
+      if (error instanceof VaultConflictError)
+        throw new ConflictException(error.message);
+      throw error;
+    }
+  }
+
+  async confirmPayeeAddress(
+    organizationId: string,
+    actorUserId: string,
+    payeeId: string,
+    note: string,
+  ) {
+    try {
+      return await this.store.confirmPayeeAddress({
+        organizationId,
+        payeeId,
+        actorUserId,
+        note,
+      });
+    } catch (error) {
+      if (error instanceof VaultNotFoundError)
+        throw new NotFoundException(error.message);
+      if (error instanceof VaultConflictError)
+        throw new ConflictException(error.message);
+      throw error;
+    }
+  }
+
+  /** Re-check a bill against the chain, e.g. after the owner approved it from their wallet. */
+  async refresh(organizationId: string, actorUserId: string, billId: string) {
+    const bill = await this.store.bill(organizationId, billId);
+    if (!bill) throw new NotFoundException('Bill not found');
+    if (bill.status === 'UNKNOWN')
+      throw new ConflictException(
+        'Bill outcome is unknown; an operator must reconcile it',
+      );
+    return this.requeue(organizationId, actorUserId, billId, 'refresh');
+  }
+
+  /**
+   * Operator decision for an UNKNOWN bill: forget the unconfirmed transaction and let the chain decide. Safe because
+   * the vault refuses a second booking or payment of the same bill, so a late-landing original can't double-pay.
+   */
+  async reconcile(organizationId: string, actorUserId: string, billId: string) {
+    const bill = await this.store.bill(organizationId, billId);
+    if (!bill) throw new NotFoundException('Bill not found');
+    if (bill.status !== 'UNKNOWN')
+      throw new ConflictException('Bill is not unknown');
+    await this.store.settle({ organizationId, billId, status: 'QUEUED' });
+    return this.requeue(
+      organizationId,
+      actorUserId,
+      billId,
+      'operator-reconcile',
+    );
+  }
+
+  /** Registers the vault token from its on-chain metadata so the ledger accepts it. */
+  async ensureAsset() {
+    const { chain, chainId, token } = this.settings();
+    const metadata = await chain.token(token);
+    return this.assets.registerCeloToken({
+      chainId,
+      address: token,
+      symbol: metadata.symbol,
+      decimals: metadata.decimals,
+      mainnet: chainId === 42220,
+    });
+  }
+
+  private async requeue(
+    organizationId: string,
+    actorUserId: string,
+    billId: string,
+    reason: string,
+  ) {
+    try {
+      await this.store.requeue(organizationId, billId, actorUserId, reason);
+      return { queued: true };
+    } catch (error) {
+      if (error instanceof VaultNotFoundError)
+        throw new NotFoundException(error.message);
+      if (error instanceof VaultConflictError)
+        throw new ConflictException(error.message);
+      throw error;
+    }
+  }
+
+  private settings() {
+    const { CELO_CHAIN_ID, CELO_VAULT_FACTORY, CELO_USDC_ADDRESS } =
+      this.environment;
+    if (
+      !this.chain ||
+      !CELO_CHAIN_ID ||
+      !CELO_VAULT_FACTORY ||
+      !CELO_USDC_ADDRESS
+    )
+      throw new ServiceUnavailableException('Celo vault is not configured');
+    return {
+      chain: this.chain,
+      chainId: CELO_CHAIN_ID,
+      factory: CELO_VAULT_FACTORY,
+      token: CELO_USDC_ADDRESS,
+    };
+  }
+}

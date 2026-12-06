@@ -1,0 +1,509 @@
+// oxlint-disable typescript/unbound-method -- Vitest store methods are mock functions.
+import { describe, expect, it, vi } from 'vitest';
+import { parseEnvironment } from '../config/env.js';
+import { DeterministicPolicyEngine } from '../policy/policy-engine.js';
+import type { PolicyService } from '../policy/policy.service.js';
+import { commitment } from '../policy/proposal-digest.js';
+import type { ActivePolicy } from '../policy/policy.types.js';
+import { AssetRegistry } from '../treasury/asset-registry.js';
+import type { LedgerService } from '../treasury/ledger.service.js';
+import type {
+  Address,
+  OnChainBill,
+  VaultChain,
+  TokenTransfer,
+  VaultReceipt,
+  VaultState,
+} from './vault-chain.js';
+import { VaultOutboxProcessor } from './vault-outbox.processor.js';
+import type { VaultService } from './vault.service.js';
+import type {
+  BillRecord,
+  BindingRecord,
+  PayeeRecord,
+  VaultStore,
+} from './vault.types.js';
+
+const ORG = '11111111-1111-4111-8111-111111111111';
+const CHAIN_ID = 11142220;
+const TOKEN = `0x${'c'.repeat(40)}` as Address;
+const VAULT = `0x${'d'.repeat(40)}` as Address;
+const AGENT = `0x${'e'.repeat(40)}` as Address;
+const SUPPLIER = `0x${'a'.repeat(40)}` as Address;
+const ASSET = `eip155:${CHAIN_ID}:erc20:${TOKEN}`;
+const DOC = 'f'.repeat(64);
+const KEY = `0x${'1'.repeat(64)}` as const;
+const TX = `0x${'2'.repeat(64)}` as const;
+const now = new Date('2026-12-06T12:00:00.000Z');
+
+const environment = parseEnvironment({
+  LIVE_TRANSFERS_ENABLED: 'true',
+  CELO_VAULT_ENABLED: 'true',
+  CELO_RPC_URL: 'http://127.0.0.1:8545',
+  CELO_CHAIN_ID: String(CHAIN_ID),
+  CELO_VAULT_FACTORY: `0x${'f'.repeat(40)}`,
+  CELO_USDC_ADDRESS: TOKEN,
+  VAULT_AGENT_PRIVATE_KEY: `0x${'9'.repeat(64)}`,
+});
+
+const assets = new AssetRegistry();
+assets.registerCeloToken({
+  chainId: CHAIN_ID,
+  address: TOKEN,
+  symbol: 'USDC',
+  decimals: 6,
+  mainnet: false,
+});
+const engine = new DeterministicPolicyEngine(assets);
+const rules = engine.normalizeRules({
+  assetLimits: {
+    [ASSET]: {
+      perTransactionCapAtomic: '1000000000',
+      rollingWindowCapAtomic: '5000000000',
+      approvalRequiredAboveAtomic: '1000000000',
+    },
+  },
+  allowedChainIds: [`eip155:${CHAIN_ID}`],
+  allowedRecipientCommitments: [
+    commitment(
+      'coffer:recipient:v1',
+      `eip155:${CHAIN_ID}:${SUPPLIER}`,
+    ).toString('hex'),
+  ],
+  rollingWindowSeconds: 86_400,
+  approvalThreshold: 1,
+  agentCapsAtomic: {},
+  vendorCapsAtomic: {},
+  expiresAt: '2099-01-01T00:00:00.000Z',
+  frozen: false,
+});
+const policy: ActivePolicy = {
+  id: 'p',
+  organizationId: ORG,
+  version: 1,
+  digest: engine.policyDigest(rules),
+  rules,
+} as ActivePolicy;
+
+function setup(
+  options: {
+    bill?: Partial<BillRecord>;
+    payee?: Partial<PayeeRecord>;
+    onChain?: Partial<OnChainBill>;
+    receipt?: VaultReceipt | null;
+    finalized?: bigint;
+    vault?: Partial<VaultState>;
+    payeeAllowed?: boolean;
+    enabled?: boolean;
+    cashSyncedBlock?: bigint | null;
+    transfers?: TokenTransfer[];
+    balance?: bigint;
+  } = {},
+) {
+  const calls: string[] = [];
+  const bill: BillRecord = {
+    id: 'bill-1',
+    organizationId: ORG,
+    payeeId: 'payee-1',
+    billKey: KEY,
+    payeeAddress: SUPPLIER,
+    assetId: ASSET,
+    amountAtomic: '40000000',
+    documentSha256: DOC,
+    dueAt: null,
+    status: 'QUEUED',
+    routeReasons: [],
+    pendingAction: null,
+    pendingTxHash: null,
+    pendingSentAt: null,
+    paidTxHash: null,
+    paidBy: null,
+    journalId: null,
+    createdAt: now,
+    ...options.bill,
+  };
+  const binding: BindingRecord = {
+    organizationId: ORG,
+    chainId: CHAIN_ID,
+    factoryAddress: `0x${'f'.repeat(40)}`,
+    vaultAddress: VAULT,
+    ownerAddress: `0x${'b'.repeat(40)}`,
+    assetId: ASSET,
+    organizationCommitment: '0x',
+    fromBlock: 1n,
+    cashSyncedBlock:
+      options.cashSyncedBlock === undefined ? 1_000n : options.cashSyncedBlock,
+    verifiedAt: now,
+  };
+  const payee: PayeeRecord = {
+    id: 'payee-1',
+    organizationId: ORG,
+    vendorRef: 'acme',
+    address: SUPPLIER,
+    pendingAddress: null,
+    status: 'PINNED',
+    pinnedAt: now,
+    ...options.payee,
+  };
+  const store = {
+    bill: vi.fn(async () => ({ ...bill })),
+    binding: vi.fn(async () => binding),
+    payee: vi.fn(async () => payee),
+    recordPending: vi.fn(async (input: { action: string }) => {
+      calls.push(`record:${input.action}`);
+    }),
+    settle: vi.fn(async (input: { status: string }) => {
+      calls.push(`settle:${input.status}`);
+    }),
+    markPaid: vi.fn(async () => {
+      calls.push('markPaid');
+    }),
+    markUnknown: vi.fn(async () => {
+      calls.push('unknown');
+    }),
+    autopayCommitted: vi.fn(async () => 0n),
+    setCashSyncedBlock: vi.fn(async () => undefined),
+  } as unknown as VaultStore;
+  const chain = {
+    agentAddress: () => AGENT,
+    bill: vi.fn(async () => ({
+      payee: SUPPLIER,
+      amount: 40_000_000n,
+      docHash: `0x${DOC}`,
+      status: 'NONE',
+      ...options.onChain,
+    })),
+    vaultState: vi.fn(async () => ({
+      owner: binding.ownerAddress,
+      token: TOKEN,
+      orgCommitment: '0x',
+      agent: AGENT,
+      perBillCap: 100_000_000n,
+      weekCap: 250_000_000n,
+      spent: 0n,
+      weekStart: BigInt(Math.floor(now.getTime() / 1000)) - 60n,
+      ...options.vault,
+    })),
+    payeeAllowed: vi.fn(async () => options.payeeAllowed ?? true),
+    tokenTransfers: vi.fn(async () => options.transfers ?? []),
+    tokenBalance: vi.fn(async () => options.balance ?? 0n),
+    receipt: vi.fn(async () =>
+      options.receipt === undefined ? null : options.receipt,
+    ),
+    finalizedBlock: vi.fn(async () => options.finalized ?? 100n),
+    paymentEvent: vi.fn(async () => ({
+      kind: 'APPROVED' as const,
+      billKey: KEY,
+      payee: SUPPLIER,
+      amount: 40_000_000n,
+      txHash: TX,
+      blockNumber: 50n,
+    })),
+    sign: vi.fn(async (_vault: Address, call: { fn: string }) => {
+      calls.push(`sign:${call.fn}`);
+      return { hash: TX, raw: '0xraw' as const };
+    }),
+    broadcast: vi.fn(async () => {
+      calls.push('broadcast');
+    }),
+  } as unknown as VaultChain;
+  const ledger = {
+    ensureAccount: vi.fn(async (input: { code: string }) => ({
+      id: input.code,
+    })),
+    post: vi.fn(async () => {
+      calls.push('ledger');
+      return { journal: { id: 'journal-1' }, created: true };
+    }),
+  } as unknown as LedgerService;
+  const policies = {
+    activeOrNull: vi.fn(async () => policy),
+  } as unknown as PolicyService;
+  const vaults = {
+    ensureAsset: vi.fn(async () => ({})),
+  } as unknown as VaultService;
+  const env =
+    options.enabled === false
+      ? { ...environment, CELO_VAULT_ENABLED: false }
+      : environment;
+  const processor = new VaultOutboxProcessor(
+    env,
+    store,
+    chain,
+    ledger,
+    policies,
+    engine,
+    vaults,
+  );
+  return { processor, store, chain, ledger, calls };
+}
+
+describe('VaultOutboxProcessor.advance', () => {
+  it('does nothing at all while the Celo vault is disabled', async () => {
+    const { processor, calls } = setup({ enabled: false });
+    expect(await processor.advance(ORG, 'bill-1', now)).toEqual({
+      done: false,
+      afterMs: 300_000,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it('books a new bill, storing the signed hash before broadcasting it', async () => {
+    const { processor, calls } = setup();
+    await processor.advance(ORG, 'bill-1', now);
+    expect(calls).toEqual(['sign:book', 'record:BOOK', 'broadcast']);
+  });
+
+  it('keeps the hash when broadcast fails, so the receipt lookup decides instead of a blind resend', async () => {
+    const { processor, chain, store } = setup();
+    vi.mocked(chain.broadcast).mockRejectedValueOnce(new Error('network'));
+    expect(await processor.advance(ORG, 'bill-1', now)).toEqual({
+      done: false,
+      afterMs: 5_000,
+    });
+    expect(store.recordPending).toHaveBeenCalledOnce();
+  });
+
+  it('autopays a booked bill to a pinned, allowed supplier inside policy and caps', async () => {
+    const { processor, calls } = setup({
+      bill: { status: 'BOOKED' },
+      onChain: { status: 'BOOKED' },
+    });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(calls).toEqual(['sign:autopay', 'record:AUTOPAY', 'broadcast']);
+  });
+
+  it('proposes, never autopays, the first payment to a new supplier', async () => {
+    const { processor, store, calls } = setup({
+      bill: { status: 'BOOKED' },
+      onChain: { status: 'BOOKED' },
+      payee: { status: 'PENDING_FIRST_APPROVAL', pinnedAt: null },
+    });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(calls).toContain('sign:propose');
+    expect(calls).not.toContain('sign:autopay');
+    expect(store.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ routeReasons: ['FIRST_PAYMENT_NEEDS_OWNER'] }),
+    );
+  });
+
+  it('proposes when the policy does not list the recipient', async () => {
+    const { processor, calls } = setup({
+      bill: { status: 'BOOKED', payeeAddress: `0x${'7'.repeat(40)}` },
+      payee: { address: `0x${'7'.repeat(40)}` },
+      onChain: { status: 'BOOKED', payee: `0x${'7'.repeat(40)}` },
+    });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(calls).toContain('sign:propose');
+  });
+
+  it('never proposes twice: a proposed bill just waits for the owner', async () => {
+    const { processor, chain, store } = setup({
+      bill: { status: 'PROPOSED' },
+      onChain: { status: 'BOOKED' },
+    });
+    expect(await processor.advance(ORG, 'bill-1', now)).toEqual({
+      done: false,
+      afterMs: 60_000,
+    });
+    expect(chain.sign).not.toHaveBeenCalled();
+    expect(store.settle).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the owner has paused the agent', async () => {
+    const { processor, chain } = setup({
+      bill: { status: 'BOOKED' },
+      onChain: { status: 'BOOKED' },
+      vault: { agent: `0x${'0'.repeat(40)}` },
+    });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(chain.sign).not.toHaveBeenCalled();
+  });
+
+  it('marks UNKNOWN and does not resend when a sent transaction has no receipt after 10 minutes', async () => {
+    const { processor, chain, calls } = setup({
+      bill: {
+        status: 'BOOKED',
+        pendingAction: 'AUTOPAY',
+        pendingTxHash: TX,
+        pendingSentAt: new Date(now.getTime() - 11 * 60_000),
+      },
+      receipt: null,
+    });
+    expect(await processor.advance(ORG, 'bill-1', now)).toEqual({ done: true });
+    expect(calls).toEqual(['unknown']);
+    expect(chain.sign).not.toHaveBeenCalled();
+  });
+
+  it('waits, without resending, while a recent transaction has no receipt', async () => {
+    const { processor, chain } = setup({
+      bill: {
+        status: 'BOOKED',
+        pendingAction: 'AUTOPAY',
+        pendingTxHash: TX,
+        pendingSentAt: new Date(now.getTime() - 60_000),
+      },
+      receipt: null,
+    });
+    expect(await processor.advance(ORG, 'bill-1', now)).toEqual({
+      done: false,
+      afterMs: 15_000,
+    });
+    expect(chain.sign).not.toHaveBeenCalled();
+  });
+
+  it('does not post to the ledger until the payment block is finalized', async () => {
+    const { processor, ledger } = setup({
+      bill: {
+        status: 'BOOKED',
+        pendingAction: 'AUTOPAY',
+        pendingTxHash: TX,
+        pendingSentAt: now,
+      },
+      receipt: { status: 'success', blockNumber: 101n, payments: [] },
+      finalized: 100n,
+      onChain: { status: 'PAID' },
+    });
+    expect(await processor.advance(ORG, 'bill-1', now)).toEqual({
+      done: false,
+      afterMs: 15_000,
+    });
+    expect(ledger.post).not.toHaveBeenCalled();
+  });
+
+  it('posts a finalized, matching payment to the ledger once, then marks the bill paid', async () => {
+    const { processor, calls, ledger } = setup({
+      bill: { status: 'PROPOSED' },
+      onChain: { status: 'PAID' },
+    });
+    expect(await processor.advance(ORG, 'bill-1', now)).toEqual({ done: true });
+    expect(calls).toEqual(['ledger', 'markPaid']);
+    expect(ledger.post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reference: 'vault-bill:bill-1',
+        assetId: ASSET,
+      }),
+    );
+  });
+
+  it('refuses to post a payment event whose amount differs from the bill', async () => {
+    const { processor, chain, ledger, calls } = setup({
+      bill: { status: 'PROPOSED' },
+      onChain: { status: 'PAID' },
+    });
+    vi.mocked(chain.paymentEvent).mockResolvedValueOnce({
+      kind: 'APPROVED',
+      billKey: KEY,
+      payee: SUPPLIER,
+      amount: 1n,
+      txHash: TX,
+      blockNumber: 50n,
+    });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(ledger.post).not.toHaveBeenCalled();
+    expect(calls).toEqual(['unknown']);
+  });
+
+  it('stops for a human when the chain holds different terms under our bill id', async () => {
+    const { processor, chain, calls } = setup({
+      bill: { status: 'BOOKED' },
+      onChain: { status: 'BOOKED', payee: `0x${'6'.repeat(40)}` },
+    });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(calls).toEqual(['unknown']);
+    expect(chain.sign).not.toHaveBeenCalled();
+  });
+});
+
+describe('VaultOutboxProcessor cash sync: the ledger sees vault money arrive before it sees it leave', () => {
+  const OWNER = `0x${'b'.repeat(40)}` as Address;
+  const transfer = (
+    n: number,
+    from: Address,
+    to: Address,
+    value: bigint,
+  ): TokenTransfer => ({
+    txHash: `0x${String(n).repeat(64)}` as `0x${string}`,
+    blockNumber: 10n + BigInt(n),
+    logIndex: 0,
+    from,
+    to,
+    value,
+  });
+  const references = (post: ReturnType<typeof vi.fn>) =>
+    post.mock.calls.map(([input]) => {
+      const { reference, lines } = input as {
+        reference: string;
+        lines: { accountId: string; side: string; amountAtomic: string }[];
+      };
+      return `${reference.split(':')[0]} ${lines[0]?.accountId}->${lines[1]?.accountId} ${lines[0]?.amountAtomic}`;
+    });
+
+  it("posts the balance held at binding as opening funding, derived from today's balance and later transfers", async () => {
+    // Today 900; since binding the owner deposited 500 and withdrew 100, so 500 was there at binding.
+    const { processor, ledger, chain } = setup({
+      bill: { status: 'PROPOSED' },
+      onChain: { status: 'PAID' },
+      cashSyncedBlock: null,
+      balance: 900n,
+      transfers: [
+        transfer(1, OWNER, VAULT, 500n),
+        transfer(2, VAULT, OWNER, 100n),
+      ],
+    });
+    vi.mocked(chain.receipt).mockResolvedValue({
+      status: 'success',
+      blockNumber: 12n,
+      payments: [],
+    });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(references(vi.mocked(ledger.post))).toEqual([
+      'vault-opening VAULT_CASH->VAULT_FUNDING 500',
+      'vault-transfer VAULT_CASH->VAULT_FUNDING 500',
+      'vault-transfer VAULT_FUNDING->VAULT_CASH 100',
+      'vault-bill VENDOR_BILLS->VAULT_CASH 40000000',
+    ]);
+  });
+
+  it('does not count a bill payment twice: its transfer out is skipped by the sync', async () => {
+    const { processor, ledger, chain } = setup({
+      bill: { status: 'PROPOSED' },
+      onChain: { status: 'PAID' },
+      cashSyncedBlock: 10n,
+      transfers: [transfer(3, VAULT, SUPPLIER, 40_000_000n)],
+    });
+    vi.mocked(chain.receipt).mockResolvedValue({
+      status: 'success',
+      blockNumber: 13n,
+      payments: [
+        {
+          kind: 'AUTOPAID',
+          billKey: KEY,
+          payee: SUPPLIER,
+          amount: 40_000_000n,
+          txHash: TX,
+          blockNumber: 13n,
+        },
+      ],
+    });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(references(vi.mocked(ledger.post))).toEqual([
+      'vault-bill VENDOR_BILLS->VAULT_CASH 40000000',
+    ]);
+  });
+
+  it('refuses to invent money when the history does not add up', async () => {
+    const { processor, ledger, store } = setup({
+      bill: { status: 'PROPOSED' },
+      onChain: { status: 'PAID' },
+      cashSyncedBlock: null,
+      balance: 0n,
+      transfers: [transfer(1, OWNER, VAULT, 500n)],
+    });
+    await expect(processor.advance(ORG, 'bill-1', now)).rejects.toThrow(
+      'inconsistent',
+    );
+    expect(ledger.post).not.toHaveBeenCalled();
+    expect(store.markPaid).not.toHaveBeenCalled();
+  });
+});

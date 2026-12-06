@@ -43,6 +43,9 @@ export const organizationPermissions = [
   'audit:read',
   'operations:read',
   'operations:reconcile',
+  'vault:read',
+  'vault:manage',
+  'bill:write',
 ] as const;
 export type OrganizationPermission = (typeof organizationPermissions)[number];
 
@@ -72,6 +75,8 @@ const permissionsByRole: Readonly<
     'payroll:payout',
     'operations:read',
     'operations:reconcile',
+    'vault:read',
+    'bill:write',
   ]),
   APPROVER: new Set([
     'organization:read',
@@ -84,6 +89,7 @@ const permissionsByRole: Readonly<
     'ai:cfo:read',
     'ai:cfo:decide',
     'agent:read',
+    'vault:read',
   ]),
   AGENT_OPERATOR: new Set([
     'organization:read',
@@ -104,6 +110,7 @@ const permissionsByRole: Readonly<
     'payroll:audit',
     'audit:read',
     'operations:read',
+    'vault:read',
   ]),
   VIEWER: new Set([
     'organization:read',
@@ -113,6 +120,7 @@ const permissionsByRole: Readonly<
     'proposal:read',
     'ai:cfo:read',
     'agent:read',
+    'vault:read',
   ]),
 };
 

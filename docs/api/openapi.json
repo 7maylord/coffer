@@ -13614,6 +13614,308 @@
           "treasury"
         ]
       }
+    },
+    "/v1/orgs/{orgId}/vault": {
+      "get": {
+        "operationId": "Vault.overview",
+        "parameters": [
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Vault binding and what an owner needs to create one",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/v1/orgs/{orgId}/vault/binding": {
+      "post": {
+        "operationId": "Vault.bind",
+        "parameters": [
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Bind a factory vault, proven by its owner wallet's signature",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/v1/orgs/{orgId}/vault/payees": {
+      "get": {
+        "operationId": "Vault.payees",
+        "parameters": [
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Payees and their pinning status",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/v1/orgs/{orgId}/vault/payees/{payeeId}/confirm-address": {
+      "post": {
+        "operationId": "Vault.confirmAddress",
+        "parameters": [
+          {
+            "name": "payeeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Owner confirms a changed payout address after checking with the supplier",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/v1/orgs/{orgId}/vault/bills": {
+      "get": {
+        "operationId": "Vault.bills",
+        "parameters": [
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Vendor bills paid from the vault",
+        "tags": [
+          "vault"
+        ]
+      },
+      "post": {
+        "operationId": "Vault.createBill",
+        "parameters": [
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Add a vendor bill; a changed payee address is held for the owner",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/v1/orgs/{orgId}/vault/bills/{billId}/refresh": {
+      "post": {
+        "operationId": "Vault.refresh",
+        "parameters": [
+          {
+            "name": "billId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Re-check a bill against the chain",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/v1/orgs/{orgId}/vault/bills/{billId}/reconcile": {
+      "post": {
+        "operationId": "Vault.reconcile",
+        "parameters": [
+          {
+            "name": "billId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Operator: resolve an UNKNOWN bill by letting the chain decide",
+        "tags": [
+          "vault"
+        ]
+      }
     }
   },
   "info": {

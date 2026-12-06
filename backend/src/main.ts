@@ -5,6 +5,7 @@ import { loadLocalEnvironment } from './config/load-env.js';
 import { safeLogger } from './http/safe-logger.js';
 import { SettlementOutboxProcessor } from './settlement/settlement-outbox.processor.js';
 import { FinanceAgentOutboxProcessor } from './automation/finance-agent-outbox.processor.js';
+import { VaultOutboxProcessor } from './vault/vault-outbox.processor.js';
 
 async function bootstrap() {
   loadLocalEnvironment();
@@ -17,6 +18,7 @@ async function bootstrap() {
   await app.listen(environment.API_PORT, environment.API_HOST);
   app.get(SettlementOutboxProcessor).start();
   app.get(FinanceAgentOutboxProcessor).start();
+  app.get(VaultOutboxProcessor).start();
   safeLogger.write({ event: 'application_ready', level: 'info' });
 }
 try {

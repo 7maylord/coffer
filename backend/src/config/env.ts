@@ -38,6 +38,14 @@ const deploymentDigests = z.preprocess(
     .min(0)
     .max(20),
 );
+const optionalEvmAddress = z.preprocess(
+  (value) => (value === '' ? undefined : value),
+  z
+    .string()
+    .regex(/^0x[0-9a-fA-F]{40}$/)
+    .transform((value) => value.toLowerCase() as `0x${string}`)
+    .optional(),
+);
 const serviceUrl = (protocols: string[]) =>
   z
     .string()
@@ -86,6 +94,24 @@ const envSchema = z
       .literal('true')
       .default('true')
       .transform(() => true),
+    CELO_VAULT_ENABLED: featureFlag,
+    CELO_RPC_URL: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      serviceUrl(['https:', 'http:']).optional(),
+    ),
+    CELO_CHAIN_ID: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.coerce.number().int().positive().optional(),
+    ),
+    CELO_VAULT_FACTORY: optionalEvmAddress,
+    CELO_USDC_ADDRESS: optionalEvmAddress,
+    VAULT_AGENT_PRIVATE_KEY: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z
+        .string()
+        .regex(/^0x[0-9a-fA-F]{64}$/)
+        .optional(),
+    ),
     NEAR_NETWORK: z.literal('testnet').default('testnet'),
     NEAR_RPC_URL: serviceUrl(['https:']).default(
       'https://test.rpc.fastnear.com',
@@ -135,7 +161,8 @@ const envSchema = z
     if (
       value.LIVE_TRANSFERS_ENABLED &&
       !value.NEAR_TESTNET_TRANSFERS_ENABLED &&
-      !value.NEAR_INTENTS_WET_QUOTES_ENABLED
+      !value.NEAR_INTENTS_WET_QUOTES_ENABLED &&
+      !value.CELO_VAULT_ENABLED
     ) {
       context.addIssue({
         code: 'custom',
@@ -161,6 +188,33 @@ const envSchema = z
         code: 'custom',
         path: ['FEATURE_CONFIDENTIAL_SWAPS'],
         message: 'Confidential swaps require wet Intents quotes',
+      });
+    }
+    if (
+      value.CELO_VAULT_ENABLED &&
+      (!value.LIVE_TRANSFERS_ENABLED ||
+        !value.CELO_RPC_URL ||
+        !value.CELO_CHAIN_ID ||
+        !value.CELO_VAULT_FACTORY ||
+        !value.CELO_USDC_ADDRESS ||
+        !value.VAULT_AGENT_PRIVATE_KEY)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['CELO_VAULT_ENABLED'],
+        message:
+          'Celo vault requires the global live gate, RPC URL, chain ID, factory, token and agent key',
+      });
+    }
+    if (
+      value.NODE_ENV === 'production' &&
+      value.CELO_RPC_URL &&
+      new URL(value.CELO_RPC_URL).protocol !== 'https:'
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['CELO_RPC_URL'],
+        message: 'Production Celo RPC must use HTTPS',
       });
     }
     if (value.NEAR_TESTNET_TRANSFERS_ENABLED && !value.LIVE_TRANSFERS_ENABLED) {
