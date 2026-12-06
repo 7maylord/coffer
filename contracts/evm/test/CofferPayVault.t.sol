@@ -232,4 +232,128 @@ contract CofferPayVaultTest is Test {
         assertLe(paid, WEEK);
         assertEq(usdc.balanceOf(supplier), paid);
     }
+
+    // ---- invoices the business is paid on
+
+    address customer = makeAddr("customer");
+    bytes32 constant DOC = keccak256("invoice INV-1 document");
+
+    function _bookInvoice(bytes32 id, uint96 amount) internal {
+        vm.prank(agent);
+        vault.bookInvoice(id, amount, DOC);
+    }
+
+    function _customerPays(bytes32 id, uint256 approveAmount) internal {
+        usdc.mint(customer, approveAmount);
+        vm.startPrank(customer);
+        usdc.approve(address(vault), approveAmount);
+        vault.payInvoice(id);
+        vm.stopPrank();
+    }
+
+    function _invoiceStatus(bytes32 id) internal view returns (CofferPayVault.InvoiceStatus status) {
+        (,, status) = vault.invoices(id);
+    }
+
+    function test_customerPaysInvoiceIntoTheVault_moneyCannotGoElsewhere() public {
+        _bookInvoice("i1", 75e6);
+        uint256 before = usdc.balanceOf(address(vault));
+        _customerPays("i1", 75e6);
+        assertEq(usdc.balanceOf(address(vault)), before + 75e6);
+        assertEq(usdc.balanceOf(customer), 0);
+        assertEq(uint8(_invoiceStatus("i1")), uint8(CofferPayVault.InvoiceStatus.Paid));
+    }
+
+    function test_invoiceCannotBePaidTwice_customerIsNeverChargedAgain() public {
+        _bookInvoice("i1", 75e6);
+        _customerPays("i1", 150e6);
+        vm.prank(customer);
+        vm.expectRevert(CofferPayVault.InvoiceNotOpen.selector);
+        vault.payInvoice("i1");
+        assertEq(usdc.balanceOf(customer), 75e6);
+    }
+
+    function test_bookedInvoiceCannotBeRebooked_amountAndDocumentAreFixed() public {
+        _bookInvoice("i1", 75e6);
+        vm.prank(agent);
+        vm.expectRevert(CofferPayVault.InvoiceExists.selector);
+        vault.bookInvoice("i1", 1, keccak256("other document"));
+        (uint96 amount, bytes32 doc,) = vault.invoices("i1");
+        assertEq(amount, 75e6);
+        assertEq(doc, DOC);
+    }
+
+    function test_cancelledInvoiceCannotBePaid_voidedInvoiceTakesNoMoney() public {
+        _bookInvoice("i1", 75e6);
+        vm.prank(owner);
+        vault.cancelInvoice("i1");
+        usdc.mint(customer, 75e6);
+        vm.startPrank(customer);
+        usdc.approve(address(vault), 75e6);
+        vm.expectRevert(CofferPayVault.InvoiceNotOpen.selector);
+        vault.payInvoice("i1");
+        vm.stopPrank();
+        assertEq(usdc.balanceOf(customer), 75e6);
+    }
+
+    function test_unknownInvoiceCannotBePaid_noPhantomInvoices() public {
+        vm.prank(customer);
+        vm.expectRevert(CofferPayVault.InvoiceNotOpen.selector);
+        vault.payInvoice("nope");
+    }
+
+    function test_strangerCannotBookOrCancelInvoices() public {
+        vm.startPrank(stranger);
+        vm.expectRevert(CofferPayVault.NotOwnerOrAgent.selector);
+        vault.bookInvoice("i1", 75e6, DOC);
+        vm.stopPrank();
+        _bookInvoice("i1", 75e6);
+        vm.prank(stranger);
+        vm.expectRevert(CofferPayVault.NotOwnerOrAgent.selector);
+        vault.cancelInvoice("i1");
+    }
+
+    function test_pausedAgentCannotBookInvoicesButOwnerCan() public {
+        vm.prank(owner);
+        vault.setAgent(address(0));
+        vm.prank(agent);
+        vm.expectRevert(CofferPayVault.NotOwnerOrAgent.selector);
+        vault.bookInvoice("i1", 75e6, DOC);
+        vm.prank(owner);
+        vault.bookInvoice("i1", 75e6, DOC);
+    }
+
+    function test_invoiceWithoutAmountOrDocumentIsRejected() public {
+        vm.startPrank(agent);
+        vm.expectRevert(CofferPayVault.BadInvoice.selector);
+        vault.bookInvoice("i1", 0, DOC);
+        vm.expectRevert(CofferPayVault.BadInvoice.selector);
+        vault.bookInvoice("i1", 75e6, bytes32(0));
+        vm.stopPrank();
+    }
+
+    function test_paymentWithoutAllowanceRevertsAndLeavesInvoiceOpen() public {
+        _bookInvoice("i1", 75e6);
+        usdc.mint(customer, 75e6);
+        vm.prank(customer);
+        vm.expectRevert();
+        vault.payInvoice("i1");
+        assertEq(uint8(_invoiceStatus("i1")), uint8(CofferPayVault.InvoiceStatus.Open));
+    }
+
+    function test_invoiceReceiptsDoNotTouchBillCaps() public {
+        _bookInvoice("i1", 75e6);
+        _customerPays("i1", 75e6);
+        assertEq(vault.spent(), 0);
+    }
+
+    function testFuzz_vaultReceivesExactlyTheInvoiceAmount(uint96 amount, uint256 extraAllowance) public {
+        amount = uint96(bound(amount, 1, type(uint96).max));
+        extraAllowance = bound(extraAllowance, 0, 1e30);
+        _bookInvoice("i1", amount);
+        uint256 before = usdc.balanceOf(address(vault));
+        _customerPays("i1", uint256(amount) + extraAllowance);
+        assertEq(usdc.balanceOf(address(vault)), before + amount);
+        assertEq(usdc.balanceOf(customer), extraAllowance);
+    }
 }

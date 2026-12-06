@@ -10,6 +10,8 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 /// most per bill and the most per week. The agent books bills (payee, exact amount and document hash are fixed
 /// forever) and pays a booked bill to an approved payee under both caps, once. Anything else it can only propose;
 /// the owner pays it from here. Only the owner withdraws, changes rules, or rotates/pauses the agent.
+/// Invoices the business sends are booked here too (exact amount and document hash, fixed forever); anyone may
+/// pay one, once, and the money can only land in this vault.
 contract CofferPayVault {
     using SafeERC20 for IERC20;
 
@@ -27,6 +29,19 @@ contract CofferPayVault {
         Status status;
     }
 
+    enum InvoiceStatus {
+        None,
+        Open,
+        Paid,
+        Cancelled
+    }
+
+    struct Invoice {
+        uint96 amount;
+        bytes32 docHash;
+        InvoiceStatus status;
+    }
+
     IERC20 public immutable token;
     address public immutable owner;
     bytes32 public immutable orgCommitment;
@@ -39,6 +54,7 @@ contract CofferPayVault {
 
     mapping(address => bool) public allowed;
     mapping(bytes32 => Bill) public bills;
+    mapping(bytes32 => Invoice) public invoices;
 
     event AgentSet(address agent);
     event LimitsSet(uint96 perBillCap, uint96 weekCap);
@@ -49,6 +65,9 @@ contract CofferPayVault {
     event Approved(bytes32 indexed id, address indexed payee, uint96 amount);
     event Cancelled(bytes32 indexed id, address by);
     event Withdrawn(address indexed to, uint256 amount);
+    event InvoiceBooked(bytes32 indexed id, uint96 amount, bytes32 docHash);
+    event InvoicePaid(bytes32 indexed id, address indexed payer, uint96 amount);
+    event InvoiceCancelled(bytes32 indexed id, address by);
 
     error NotOwner();
     error NotAgent();
@@ -60,6 +79,9 @@ contract CofferPayVault {
     error OverPerBillCap();
     error OverWeekCap();
     error ZeroAddress();
+    error BadInvoice();
+    error InvoiceExists();
+    error InvoiceNotOpen();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -68,6 +90,11 @@ contract CofferPayVault {
 
     modifier onlyAgent() {
         if (msg.sender != agent || agent == address(0)) revert NotAgent();
+        _;
+    }
+
+    modifier onlyOwnerOrAgent() {
+        if (msg.sender != owner && (msg.sender != agent || agent == address(0))) revert NotOwnerOrAgent();
         _;
     }
 
@@ -142,8 +169,7 @@ contract CofferPayVault {
         emit Approved(id, b.payee, b.amount);
     }
 
-    function cancel(bytes32 id) external {
-        if (msg.sender != owner && (msg.sender != agent || agent == address(0))) revert NotOwnerOrAgent();
+    function cancel(bytes32 id) external onlyOwnerOrAgent {
         Bill storage b = bills[id];
         if (b.status != Status.Booked) revert NotBooked();
         b.status = Status.Cancelled;
@@ -172,5 +198,32 @@ contract CofferPayVault {
     function setAgent(address agent_) external onlyOwner {
         agent = agent_;
         emit AgentSet(agent_);
+    }
+
+    // ---------------------------------------------------------------- invoices the business is paid on
+
+    /// Book an invoice. Its amount and document hash can never change; it can only ever be paid into this vault.
+    function bookInvoice(bytes32 id, uint96 amount, bytes32 docHash) external onlyOwnerOrAgent {
+        if (amount == 0 || docHash == bytes32(0)) revert BadInvoice();
+        if (invoices[id].status != InvoiceStatus.None) revert InvoiceExists();
+        invoices[id] = Invoice(amount, docHash, InvoiceStatus.Open);
+        emit InvoiceBooked(id, amount, docHash);
+    }
+
+    /// Pay an open invoice in full, once. The payer approves `amount` of `token` to this vault first.
+    function payInvoice(bytes32 id) external {
+        Invoice storage inv = invoices[id];
+        if (inv.status != InvoiceStatus.Open) revert InvoiceNotOpen();
+        inv.status = InvoiceStatus.Paid; // before the transfer: a re-entrant call finds it paid
+        token.safeTransferFrom(msg.sender, address(this), inv.amount);
+        emit InvoicePaid(id, msg.sender, inv.amount);
+    }
+
+    /// Withdraw an unpaid invoice (voided or expired in Coffer), so it can no longer be paid.
+    function cancelInvoice(bytes32 id) external onlyOwnerOrAgent {
+        Invoice storage inv = invoices[id];
+        if (inv.status != InvoiceStatus.Open) revert InvoiceNotOpen();
+        inv.status = InvoiceStatus.Cancelled;
+        emit InvoiceCancelled(id, msg.sender);
     }
 }
