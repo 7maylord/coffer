@@ -45,6 +45,7 @@ describe('PrivyTokenVerifier', () => {
     const { port } = jwks.address() as AddressInfo;
     verifier = new PrivyTokenVerifier(
       parseEnvironment({
+        NODE_ENV: 'test',
         PRIVY_APP_ID: APP_ID,
         PRIVY_JWKS_URL: `http://127.0.0.1:${port}/jwks.json`,
       }),
@@ -151,6 +152,19 @@ describe('PrivyTokenVerifier', () => {
       ),
     ).rejects.toBeInstanceOf(PrivyTokenRejected);
   });
+
+  it.each(['production', 'development'])(
+    'refuses to start in %s with a substituted JWKS (attacker-chosen keys would mint logins)',
+    (NODE_ENV) => {
+      expect(() =>
+        parseEnvironment({
+          NODE_ENV,
+          PRIVY_APP_ID: APP_ID,
+          PRIVY_JWKS_URL: 'https://evil.example/jwks.json',
+        }),
+      ).toThrow(/PRIVY_JWKS_URL/);
+    },
+  );
 
   it('fails closed when Privy is not configured', async () => {
     const unconfigured = new PrivyTokenVerifier(parseEnvironment({}));

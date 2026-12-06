@@ -113,7 +113,7 @@ const envSchema = z
         .optional(),
     ),
     PRIVY_APP_ID: optionalSecret,
-    // Defaults to Privy's per-app JWKS endpoint; override only for tests.
+    // Defaults to Privy's per-app JWKS endpoint; overriding it is rejected outside tests.
     PRIVY_JWKS_URL: z.preprocess(
       (value) => (value === '' ? undefined : value),
       serviceUrl(['https:', 'http:']).optional(),
@@ -221,6 +221,14 @@ const envSchema = z
         code: 'custom',
         path: ['CELO_RPC_URL'],
         message: 'Production Celo RPC must use HTTPS',
+      });
+    }
+    // The JWKS decides who can log in; only tests may point it somewhere else.
+    if (value.PRIVY_JWKS_URL && value.NODE_ENV !== 'test') {
+      context.addIssue({
+        code: 'custom',
+        path: ['PRIVY_JWKS_URL'],
+        message: 'PRIVY_JWKS_URL is only allowed when NODE_ENV=test',
       });
     }
     if (value.NEAR_TESTNET_TRANSFERS_ENABLED && !value.LIVE_TRANSFERS_ENABLED) {
