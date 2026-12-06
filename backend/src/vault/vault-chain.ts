@@ -32,6 +32,10 @@ export const vaultAbi = parseAbi([
   'function propose(bytes32 id, string reason)',
   'event Autopaid(bytes32 indexed id, address indexed payee, uint96 amount, uint96 spentThisWeek)',
   'event Approved(bytes32 indexed id, address indexed payee, uint96 amount)',
+  'function invoices(bytes32) view returns (uint96 amount, bytes32 docHash, uint8 status)',
+  'function bookInvoice(bytes32 id, uint96 amount, bytes32 docHash)',
+  'function cancelInvoice(bytes32 id)',
+  'event InvoicePaid(bytes32 indexed id, address indexed payer, uint96 amount)',
 ]);
 const factoryAbi = parseAbi(['function isVault(address) view returns (bool)']);
 const erc20Abi = parseAbi([
@@ -49,6 +53,29 @@ export const onChainBillStatus = [
   'CANCELLED',
 ] as const;
 export type OnChainBillStatus = (typeof onChainBillStatus)[number];
+
+/** Matches CofferPayVault.InvoiceStatus. */
+export const onChainInvoiceStatus = [
+  'NONE',
+  'OPEN',
+  'PAID',
+  'CANCELLED',
+] as const;
+export type OnChainInvoiceStatus = (typeof onChainInvoiceStatus)[number];
+
+export interface OnChainInvoice {
+  amount: bigint;
+  docHash: Hex;
+  status: OnChainInvoiceStatus;
+}
+
+export interface InvoicePayment {
+  invoiceKey: Hex;
+  payer: Address;
+  amount: bigint;
+  txHash: Hex;
+  blockNumber: bigint;
+}
 
 export interface VaultState {
   owner: Address;
@@ -86,12 +113,15 @@ export type VaultCall =
       docHash: Hex;
     }
   | { fn: 'autopay'; billKey: Hex }
-  | { fn: 'propose'; billKey: Hex; reason: string };
+  | { fn: 'propose'; billKey: Hex; reason: string }
+  | { fn: 'bookInvoice'; invoiceKey: Hex; amount: bigint; docHash: Hex }
+  | { fn: 'cancelInvoice'; invoiceKey: Hex };
 
 export interface VaultReceipt {
   status: 'success' | 'reverted';
   blockNumber: bigint;
   payments: PaymentEvent[];
+  invoicePayments: InvoicePayment[];
 }
 
 export interface VaultChain {
@@ -101,6 +131,13 @@ export interface VaultChain {
   vaultState(vault: Address): Promise<VaultState>;
   payeeAllowed(vault: Address, payee: Address): Promise<boolean>;
   bill(vault: Address, billKey: Hex): Promise<OnChainBill>;
+  invoice(vault: Address, invoiceKey: Hex): Promise<OnChainInvoice>;
+  /** The finalized InvoicePaid event for this invoice, if any. */
+  invoicePayment(
+    vault: Address,
+    invoiceKey: Hex,
+    fromBlock: bigint,
+  ): Promise<InvoicePayment | null>;
   token(address: Address): Promise<{ symbol: string; decimals: number }>;
   verifySignature(
     address: Address,
@@ -255,6 +292,35 @@ export class ViemVaultChain implements VaultChain {
     return { payee: lower(payee), amount, docHash, status: named };
   }
 
+  async invoice(vault: Address, invoiceKey: Hex): Promise<OnChainInvoice> {
+    const [amount, docHash, status] = await this.client.readContract({
+      address: vault,
+      abi: vaultAbi,
+      functionName: 'invoices',
+      args: [invoiceKey],
+    });
+    const named = onChainInvoiceStatus[status];
+    if (!named) throw new Error('Unknown on-chain invoice status');
+    return { amount, docHash, status: named };
+  }
+
+  async invoicePayment(vault: Address, invoiceKey: Hex, fromBlock: bigint) {
+    const logs = await this.client.getContractEvents({
+      address: vault,
+      abi: vaultAbi,
+      eventName: 'InvoicePaid',
+      args: { id: invoiceKey },
+      fromBlock,
+      toBlock: 'finalized',
+    });
+    const found = logs.flatMap((log) =>
+      invoicePaymentFromLog(log, log.transactionHash, log.blockNumber),
+    );
+    if (found.length > 1)
+      throw new Error('More than one payment event for an invoice');
+    return found[0] ?? null;
+  }
+
   async token(address: Address) {
     const [symbol, decimals] = await Promise.all([
       this.client.readContract({
@@ -285,24 +351,7 @@ export class ViemVaultChain implements VaultChain {
   }
 
   async sign(vault: Address, call: VaultCall) {
-    const data =
-      call.fn === 'book'
-        ? encodeFunctionData({
-            abi: vaultAbi,
-            functionName: 'book',
-            args: [call.billKey, call.payee, call.amount, call.docHash],
-          })
-        : call.fn === 'autopay'
-          ? encodeFunctionData({
-              abi: vaultAbi,
-              functionName: 'autopay',
-              args: [call.billKey],
-            })
-          : encodeFunctionData({
-              abi: vaultAbi,
-              functionName: 'propose',
-              args: [call.billKey, call.reason],
-            });
+    const data = encodeCall(call);
     // ponytail: nonce from the node's pending count; one processor instance only. Add a nonce manager to scale out.
     const request = await this.wallet.prepareTransactionRequest({
       account: this.account,
@@ -329,6 +378,11 @@ export class ViemVaultChain implements VaultChain {
         payments: receipt.logs.flatMap((log) =>
           lower(log.address) === lower(vault)
             ? paymentFromLog(log, hash, receipt.blockNumber)
+            : [],
+        ),
+        invoicePayments: receipt.logs.flatMap((log) =>
+          lower(log.address) === lower(vault)
+            ? invoicePaymentFromLog(log, hash, receipt.blockNumber)
             : [],
         ),
       };
@@ -416,6 +470,67 @@ export class ViemVaultChain implements VaultChain {
             ? -1
             : 1,
       );
+  }
+}
+
+function encodeCall(call: VaultCall): Hex {
+  switch (call.fn) {
+    case 'book':
+      return encodeFunctionData({
+        abi: vaultAbi,
+        functionName: 'book',
+        args: [call.billKey, call.payee, call.amount, call.docHash],
+      });
+    case 'autopay':
+      return encodeFunctionData({
+        abi: vaultAbi,
+        functionName: 'autopay',
+        args: [call.billKey],
+      });
+    case 'propose':
+      return encodeFunctionData({
+        abi: vaultAbi,
+        functionName: 'propose',
+        args: [call.billKey, call.reason],
+      });
+    case 'bookInvoice':
+      return encodeFunctionData({
+        abi: vaultAbi,
+        functionName: 'bookInvoice',
+        args: [call.invoiceKey, call.amount, call.docHash],
+      });
+    case 'cancelInvoice':
+      return encodeFunctionData({
+        abi: vaultAbi,
+        functionName: 'cancelInvoice',
+        args: [call.invoiceKey],
+      });
+  }
+}
+
+function invoicePaymentFromLog(
+  log: { data: Hex; topics: readonly Hex[] },
+  txHash: Hex,
+  blockNumber: bigint,
+): InvoicePayment[] {
+  try {
+    const event = decodeEventLog({
+      abi: vaultAbi,
+      data: log.data,
+      topics: log.topics as [Hex, ...Hex[]],
+    });
+    if (event.eventName !== 'InvoicePaid') return [];
+    return [
+      {
+        invoiceKey: event.args.id,
+        payer: lower(event.args.payer),
+        amount: event.args.amount,
+        txHash,
+        blockNumber,
+      },
+    ];
+  } catch {
+    return [];
   }
 }
 

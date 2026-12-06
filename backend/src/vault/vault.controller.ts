@@ -5,6 +5,7 @@ import {
   Get,
   Headers,
   Inject,
+  NotFoundException,
   Param,
   Post,
   Req,
@@ -26,6 +27,8 @@ import {
   requestPrincipal,
   SessionGuard,
 } from '../auth/auth.guards.js';
+import { InvoiceError } from '../invoices/invoice.types.js';
+import { InvoiceService } from '../invoices/invoice.service.js';
 import type { Address } from './vault-chain.js';
 import { VaultService } from './vault.service.js';
 
@@ -181,6 +184,37 @@ export class VaultController {
     );
   }
 
+  @Get('invoices')
+  @RequireOrganizationPermission('invoice:read')
+  @ApiParam({ name: 'orgId', type: String })
+  @ApiOperation({
+    summary: 'Invoices booked on the vault and their on-chain state',
+  })
+  invoices(@Param('orgId') organizationId: string) {
+    return this.vaults.invoices(parse(uuid, organizationId));
+  }
+
+  @Post('invoices/:vaultInvoiceId/reconcile')
+  @RequireOrganizationPermission('operations:reconcile')
+  @ApiHeader(csrfHeader)
+  @ApiParam({ name: 'orgId', type: String })
+  @ApiParam({ name: 'vaultInvoiceId', type: String })
+  @ApiOperation({
+    summary:
+      'Operator: resolve an UNKNOWN vault invoice by letting the chain decide',
+  })
+  reconcileInvoice(
+    @Req() request: AuthenticatedRequest,
+    @Param('orgId') organizationId: string,
+    @Param('vaultInvoiceId') vaultInvoiceId: string,
+  ) {
+    return this.vaults.reconcileInvoice(
+      parse(uuid, organizationId),
+      requestPrincipal(request).userId,
+      parse(uuid, vaultInvoiceId),
+    );
+  }
+
   @Post('bills/:billId/reconcile')
   @RequireOrganizationPermission('operations:reconcile')
   @ApiHeader(csrfHeader)
@@ -199,6 +233,31 @@ export class VaultController {
       requestPrincipal(request).userId,
       parse(uuid, billId),
     );
+  }
+}
+
+@ApiTags('public-invoices')
+@Controller('v1/public/invoices')
+export class PublicVaultInvoiceController {
+  constructor(
+    @Inject(InvoiceService) private readonly invoices: InvoiceService,
+    @Inject(VaultService) private readonly vaults: VaultService,
+  ) {}
+
+  @Get(':publicToken/vault')
+  @ApiParam({ name: 'publicToken', type: String })
+  @ApiOperation({
+    summary: 'What a wallet needs to pay this invoice into the business vault',
+  })
+  async vault(@Param('publicToken') publicToken: string) {
+    let invoiceId: string;
+    try {
+      invoiceId = (await this.invoices.publicPaymentContext(publicToken)).id;
+    } catch (error) {
+      if (error instanceof InvoiceError) throw new NotFoundException();
+      throw error;
+    }
+    return this.vaults.payableInvoice(invoiceId);
   }
 }
 

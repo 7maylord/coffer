@@ -470,4 +470,118 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
       6_000_000n,
     );
   }, 90_000);
+
+  describe('invoices paid into the vault', () => {
+    const customer = account(5);
+    const customerWallet = createWalletClient({
+      chain,
+      account: customer,
+      transport: http(RPC),
+    });
+
+    async function issue(number: string, amountAtomic: string) {
+      return prisma.invoice.create({
+        data: {
+          organizationId,
+          invoiceNumber: `${number}-${suffix}`,
+          status: 'ISSUED',
+          currency: `eip155:${CHAIN_ID}:erc20:${token}`,
+          totalAmountAtomic: amountAtomic,
+          publicTokenHash: createHash('sha256')
+            .update(randomUUID())
+            .digest('hex'),
+          payeeDestination: vault,
+          customer: { displayName: 'Ada Customer' },
+          lineItems: [{ description: 'Design work', amountAtomic }],
+          metadata: {},
+          dueDate: new Date(Date.now() + 7 * 86_400_000),
+          issuedAt: new Date(),
+          createdByUserId: userId,
+        },
+      });
+    }
+
+    /** Sweep and advance until the invoice's vault record reaches one of `until` with nothing in flight. */
+    async function driveInvoice(invoiceId: string, until: string[]) {
+      for (let step = 0; step < 25; step += 1) {
+        await processor.sweepInvoices();
+        const row = await store.vaultInvoiceFor(invoiceId);
+        if (row && until.includes(row.status) && !row.pendingTxHash) return row;
+        await mine();
+        if (row)
+          await processor.advanceInvoice(organizationId, row.id, new Date());
+      }
+      throw new Error(
+        `invoice ${invoiceId} never reached ${until.join('|')}: ${(await store.vaultInvoiceFor(invoiceId))?.status}`,
+      );
+    }
+
+    async function customerPays(invoiceKey: Hex, amount: bigint) {
+      await write('mint', token, usdc.abi, [customer.address, amount]);
+      for (const [address, abi, functionName, args] of [
+        [token, usdc.abi, 'approve', [vault, amount]],
+        [vault, vaultArtifact.abi, 'payInvoice', [invoiceKey]],
+      ] as const) {
+        const hash = await customerWallet.writeContract({
+          address,
+          abi,
+          functionName,
+          args: [...args],
+        });
+        await publicClient.waitForTransactionReceipt({ hash });
+      }
+    }
+
+    it('books an issued invoice, takes the customer payment into the vault once, and posts it as revenue, not funding', async () => {
+      const invoice = await issue('INV-A', '75000000');
+      const open = await driveInvoice(invoice.id, ['OPEN']);
+      const onChain = await realChain.invoice(vault, open.invoiceKey);
+      expect(onChain).toEqual({
+        amount: 75_000_000n,
+        docHash: open.docHash,
+        status: 'OPEN',
+      });
+
+      const before = await balance(vault);
+      await customerPays(open.invoiceKey, 75_000_000n);
+      const paid = await driveInvoice(invoice.id, ['PAID']);
+      expect(paid.payerAddress).toBe(lower(customer.address));
+      expect((await balance(vault)) - before).toBe(75_000_000n);
+
+      const updated = await prisma.invoice.findUniqueOrThrow({
+        where: { id: invoice.id },
+      });
+      expect(updated.status).toBe('PAID');
+      expect(updated.verifiedReceivedAtomic.toFixed(0)).toBe('75000000');
+      const journals = await prisma.journalTransaction.findMany({
+        where: { organizationId },
+        select: { id: true, reference: true },
+      });
+      expect(
+        journals.find((j) => j.reference === `vault-invoice:${paid.id}`)?.id,
+      ).toBe(paid.journalId);
+      // The same money must not also show up as an owner deposit.
+      expect(
+        journals.filter((j) =>
+          j.reference.startsWith(`vault-transfer:${paid.paidTxHash}`),
+        ),
+      ).toEqual([]);
+    }, 90_000);
+
+    it('cancels an invoice on chain once it is voided in Coffer, after which it cannot be paid', async () => {
+      const invoice = await issue('INV-B', '20000000');
+      const open = await driveInvoice(invoice.id, ['OPEN']);
+      await prisma.invoice.update({
+        where: { id: invoice.id },
+        data: { status: 'VOID', voidedAt: new Date() },
+      });
+      await driveInvoice(invoice.id, ['CANCELLED']);
+      expect((await realChain.invoice(vault, open.invoiceKey)).status).toBe(
+        'CANCELLED',
+      );
+      await expect(
+        customerPays(open.invoiceKey, 20_000_000n),
+      ).rejects.toThrow();
+    }, 90_000);
+  });
 });

@@ -11,12 +11,15 @@ import {
 } from '@nestjs/common';
 import type { Hex } from 'viem';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
+import { canonicalJson } from '../policy/policy-engine.js';
 import { commitment } from '../policy/proposal-digest.js';
 import { AssetRegistry } from '../treasury/asset-registry.js';
 import { VAULT_CHAIN, type Address, type VaultChain } from './vault-chain.js';
 import {
   VAULT_STORE,
   type BindingRecord,
+  type InvoiceToBook,
+  type VaultInvoiceRecord,
   VaultConflictError,
   VaultNotFoundError,
   type VaultStore,
@@ -31,6 +34,46 @@ export function organizationCommitmentHex(organizationId: string): Hex {
 /** On-chain bill id: reveals neither the organization nor the database id. */
 export function billKeyFor(organizationId: string, billId: string): Hex {
   return `0x${commitment('coffer:bill:v1', `${organizationId}:${billId}`).toString('hex')}`;
+}
+
+/** On-chain invoice id: reveals neither the organization nor the database id. */
+export function invoiceKeyFor(organizationId: string, invoiceId: string): Hex {
+  return `0x${commitment('coffer:invoice:v1', `${organizationId}:${invoiceId}`).toString('hex')}`;
+}
+
+/**
+ * Fixed on chain when the invoice is booked: what was billed, to whom, for how much and by when. Anyone holding
+ * the invoice can recompute it; changing any line after booking no longer matches.
+ */
+export function invoiceDocHash(invoice: InvoiceToBook): Hex {
+  return `0x${commitment(
+    'coffer:invoice-doc:v1',
+    canonicalJson({
+      invoiceNumber: invoice.invoiceNumber,
+      customer: invoice.customer,
+      lineItems: invoice.lineItems,
+      currency: invoice.currency,
+      totalAmountAtomic: invoice.totalAmountAtomic,
+      dueDate: invoice.dueDate.toISOString(),
+      vault: invoice.vaultAddress,
+    }),
+  ).toString('hex')}`;
+}
+
+export function publicVaultInvoice(row: VaultInvoiceRecord) {
+  return {
+    id: row.id,
+    invoiceId: row.invoiceId,
+    status: row.status,
+    invoiceKey: row.invoiceKey,
+    docHash: row.docHash,
+    vaultAddress: row.vaultAddress,
+    amountAtomic: row.amountAtomic,
+    paidTxHash: row.paidTxHash,
+    payerAddress: row.payerAddress,
+    paidAt: row.paidAt,
+    createdAt: row.createdAt,
+  };
 }
 
 /** What the vault owner's wallet signs to bind their vault to this organization. */
@@ -239,6 +282,50 @@ export class VaultService {
    * Operator decision for an UNKNOWN bill: forget the unconfirmed transaction and let the chain decide. Safe because
    * the vault refuses a second booking or payment of the same bill, so a late-landing original can't double-pay.
    */
+  async invoices(organizationId: string) {
+    return (await this.store.vaultInvoices(organizationId)).map(
+      publicVaultInvoice,
+    );
+  }
+
+  /** What a customer's wallet needs to pay an invoice into the vault; nothing else about the organization. */
+  async payableInvoice(invoiceId: string) {
+    const row = await this.store.vaultInvoiceFor(invoiceId);
+    const binding = row && (await this.store.binding(row.organizationId));
+    if (!row || !binding || binding.vaultAddress !== row.vaultAddress)
+      throw new NotFoundException('Invoice is not payable on chain');
+    return {
+      chainId: binding.chainId,
+      vaultAddress: row.vaultAddress,
+      tokenAddress: binding.assetId.split(':').at(-1) as Address,
+      invoiceKey: row.invoiceKey,
+      docHash: row.docHash,
+      amountAtomic: row.amountAtomic,
+      status: row.status,
+      paidTxHash: row.paidTxHash,
+    };
+  }
+
+  /** Operator: an UNKNOWN invoice goes back to the processor, which reads the chain before doing anything. */
+  async reconcileInvoice(
+    organizationId: string,
+    actorUserId: string,
+    id: string,
+  ) {
+    const row = await this.store.vaultInvoice(organizationId, id);
+    if (!row) throw new NotFoundException('Invoice not found');
+    if (row.status !== 'UNKNOWN')
+      throw new ConflictException('Invoice is not unknown');
+    await this.store.settleInvoice({ organizationId, id, status: 'BOOKING' });
+    await this.store.requeueInvoice(
+      organizationId,
+      id,
+      actorUserId,
+      'operator-reconcile',
+    );
+    return publicVaultInvoice({ ...row, status: 'BOOKING' });
+  }
+
   async reconcile(organizationId: string, actorUserId: string, billId: string) {
     const bill = await this.store.bill(organizationId, billId);
     if (!bill) throw new NotFoundException('Bill not found');

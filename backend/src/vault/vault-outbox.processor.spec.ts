@@ -9,7 +9,9 @@ import { AssetRegistry } from '../treasury/asset-registry.js';
 import type { LedgerService } from '../treasury/ledger.service.js';
 import type {
   Address,
+  InvoicePayment,
   OnChainBill,
+  OnChainInvoice,
   VaultChain,
   TokenTransfer,
   VaultReceipt,
@@ -17,10 +19,13 @@ import type {
 } from './vault-chain.js';
 import { VaultOutboxProcessor } from './vault-outbox.processor.js';
 import type { VaultService } from './vault.service.js';
+import { invoiceKeyFor } from './vault.service.js';
 import type {
   BillRecord,
   BindingRecord,
+  InvoiceToBook,
   PayeeRecord,
+  VaultInvoiceRecord,
   VaultStore,
 } from './vault.types.js';
 
@@ -35,6 +40,9 @@ const DOC = 'f'.repeat(64);
 const KEY = `0x${'1'.repeat(64)}` as const;
 const TX = `0x${'2'.repeat(64)}` as const;
 const now = new Date('2026-12-06T12:00:00.000Z');
+const INVOICE_KEY = `0x${'3'.repeat(64)}` as const;
+const INVOICE_DOC = `0x${'4'.repeat(64)}` as const;
+const CUSTOMER = `0x${'5'.repeat(40)}` as Address;
 
 const environment = parseEnvironment({
   LIVE_TRANSFERS_ENABLED: 'true',
@@ -98,6 +106,11 @@ function setup(
     cashSyncedBlock?: bigint | null;
     transfers?: TokenTransfer[];
     balance?: bigint;
+    invoice?: Partial<VaultInvoiceRecord>;
+    onChainInvoice?: Partial<OnChainInvoice>;
+    invoicePayment?: InvoicePayment | null;
+    toBook?: InvoiceToBook[];
+    live?: VaultInvoiceRecord[];
   } = {},
 ) {
   const calls: string[] = [];
@@ -145,7 +158,48 @@ function setup(
     pinnedAt: now,
     ...options.payee,
   };
+  const invoice: VaultInvoiceRecord = {
+    id: 'vinv-1',
+    organizationId: ORG,
+    invoiceId: 'invoice-1',
+    invoiceKey: INVOICE_KEY,
+    docHash: INVOICE_DOC,
+    vaultAddress: VAULT,
+    amountAtomic: '75000000',
+    status: 'BOOKING',
+    pendingAction: null,
+    pendingTxHash: null,
+    pendingSentAt: null,
+    paidTxHash: null,
+    payerAddress: null,
+    paidAt: null,
+    journalId: null,
+    createdAt: now,
+    invoiceStatus: 'ISSUED',
+    ...options.invoice,
+  };
   const store = {
+    vaultInvoice: vi.fn(async () => ({ ...invoice })),
+    invoicesToBook: vi.fn(async () => options.toBook ?? []),
+    createVaultInvoice: vi.fn(async () => {
+      calls.push('createVaultInvoice');
+    }),
+    liveVaultInvoices: vi.fn(async () => options.live ?? []),
+    requeueInvoice: vi.fn(async (_org: string, id: string) => {
+      calls.push(`requeue:${id}`);
+    }),
+    recordInvoicePending: vi.fn(async (input: { action: string }) => {
+      calls.push(`record:${input.action}`);
+    }),
+    settleInvoice: vi.fn(async (input: { status: string }) => {
+      calls.push(`settle:${input.status}`);
+    }),
+    markInvoicePaid: vi.fn(async () => {
+      calls.push('markInvoicePaid');
+    }),
+    markInvoiceUnknown: vi.fn(async () => {
+      calls.push('unknown');
+    }),
     bill: vi.fn(async () => ({ ...bill })),
     binding: vi.fn(async () => binding),
     payee: vi.fn(async () => payee),
@@ -166,6 +220,23 @@ function setup(
   } as unknown as VaultStore;
   const chain = {
     agentAddress: () => AGENT,
+    invoice: vi.fn(async () => ({
+      amount: 75_000_000n,
+      docHash: INVOICE_DOC,
+      status: 'NONE',
+      ...options.onChainInvoice,
+    })),
+    invoicePayment: vi.fn(async () =>
+      options.invoicePayment === undefined
+        ? {
+            invoiceKey: INVOICE_KEY,
+            payer: CUSTOMER,
+            amount: 75_000_000n,
+            txHash: TX,
+            blockNumber: 60n,
+          }
+        : options.invoicePayment,
+    ),
     bill: vi.fn(async () => ({
       payee: SUPPLIER,
       amount: 40_000_000n,
@@ -360,7 +431,12 @@ describe('VaultOutboxProcessor.advance', () => {
         pendingTxHash: TX,
         pendingSentAt: now,
       },
-      receipt: { status: 'success', blockNumber: 101n, payments: [] },
+      receipt: {
+        status: 'success',
+        blockNumber: 101n,
+        payments: [],
+        invoicePayments: [],
+      },
       finalized: 100n,
       onChain: { status: 'PAID' },
     });
@@ -455,6 +531,7 @@ describe('VaultOutboxProcessor cash sync: the ledger sees vault money arrive bef
       status: 'success',
       blockNumber: 12n,
       payments: [],
+      invoicePayments: [],
     });
     await processor.advance(ORG, 'bill-1', now);
     expect(references(vi.mocked(ledger.post))).toEqual([
@@ -475,6 +552,7 @@ describe('VaultOutboxProcessor cash sync: the ledger sees vault money arrive bef
     vi.mocked(chain.receipt).mockResolvedValue({
       status: 'success',
       blockNumber: 13n,
+      invoicePayments: [],
       payments: [
         {
           kind: 'AUTOPAID',
@@ -505,5 +583,260 @@ describe('VaultOutboxProcessor cash sync: the ledger sees vault money arrive bef
     );
     expect(ledger.post).not.toHaveBeenCalled();
     expect(store.markPaid).not.toHaveBeenCalled();
+  });
+});
+
+describe('VaultOutboxProcessor invoices: paid once, only into the vault, posted only from the chain', () => {
+  const liveRow = (
+    overrides: Partial<VaultInvoiceRecord>,
+  ): VaultInvoiceRecord =>
+    ({
+      id: 'vinv-1',
+      organizationId: ORG,
+      invoiceKey: INVOICE_KEY,
+      vaultAddress: VAULT,
+      status: 'OPEN',
+      pendingTxHash: null,
+      invoiceStatus: 'ISSUED',
+      ...overrides,
+    }) as VaultInvoiceRecord;
+
+  it('the sweep books issued invoices under a key that reveals neither the organization nor the invoice id', async () => {
+    const { processor, store } = setup({
+      toBook: [
+        {
+          organizationId: ORG,
+          invoiceId: '22222222-2222-4222-8222-222222222222',
+          invoiceNumber: 'INV-1',
+          currency: ASSET,
+          totalAmountAtomic: '75000000',
+          customer: { displayName: 'Ada' },
+          lineItems: [{ description: 'Work', amountAtomic: '75000000' }],
+          dueDate: now,
+          vaultAddress: VAULT,
+        },
+      ],
+    });
+    await processor.sweepInvoices();
+    const created = vi.mocked(store.createVaultInvoice).mock.calls[0]?.[0];
+    expect(created?.invoiceKey).toBe(
+      invoiceKeyFor(ORG, '22222222-2222-4222-8222-222222222222'),
+    );
+    expect(created?.invoiceKey).not.toContain('2222');
+    expect(created?.docHash).toMatch(/^0x[0-9a-f]{64}$/);
+    expect(created?.amountAtomic).toBe('75000000');
+  });
+
+  it('the sweep wakes an open invoice once the customer paid on chain, and leaves unpaid ones alone', async () => {
+    const { processor, calls, chain } = setup({
+      live: [liveRow({ id: 'paid' }), liveRow({ id: 'unpaid' })],
+    });
+    vi.mocked(chain.invoice)
+      .mockResolvedValueOnce({
+        amount: 75_000_000n,
+        docHash: INVOICE_DOC,
+        status: 'PAID',
+      })
+      .mockResolvedValueOnce({
+        amount: 75_000_000n,
+        docHash: INVOICE_DOC,
+        status: 'OPEN',
+      });
+    await processor.sweepInvoices();
+    expect(calls).toEqual(['requeue:paid']);
+  });
+
+  it('the sweep wakes an open invoice voided in Coffer, so it stops being payable', async () => {
+    const { processor, calls } = setup({
+      live: [liveRow({ id: 'void', invoiceStatus: 'VOID' })],
+    });
+    await processor.sweepInvoices();
+    expect(calls).toEqual(['requeue:void']);
+  });
+
+  it('books a new invoice, storing the signed hash before broadcasting it', async () => {
+    const { processor, calls } = setup();
+    await processor.advanceInvoice(ORG, 'vinv-1', now);
+    expect(calls).toEqual([
+      'sign:bookInvoice',
+      'record:BOOK_INVOICE',
+      'broadcast',
+    ]);
+  });
+
+  it('a voided invoice that never reached the chain is closed without a transaction', async () => {
+    const { processor, calls, chain } = setup({
+      invoice: { invoiceStatus: 'VOID' },
+    });
+    expect(await processor.advanceInvoice(ORG, 'vinv-1', now)).toEqual({
+      done: true,
+    });
+    expect(calls).toEqual(['settle:CANCELLED']);
+    expect(chain.sign).not.toHaveBeenCalled();
+  });
+
+  it('cancels an open invoice on chain once Coffer voided or expired it', async () => {
+    const { processor, calls } = setup({
+      invoice: { status: 'OPEN', invoiceStatus: 'EXPIRED' },
+      onChainInvoice: { status: 'OPEN' },
+    });
+    await processor.advanceInvoice(ORG, 'vinv-1', now);
+    expect(calls).toEqual([
+      'sign:cancelInvoice',
+      'record:CANCEL_INVOICE',
+      'broadcast',
+    ]);
+  });
+
+  it('sends nothing when the owner has paused the agent', async () => {
+    const { processor, chain } = setup({
+      vault: { agent: `0x${'0'.repeat(40)}` },
+    });
+    expect(await processor.advanceInvoice(ORG, 'vinv-1', now)).toEqual({
+      done: false,
+      afterMs: 300_000,
+    });
+    expect(chain.sign).not.toHaveBeenCalled();
+  });
+
+  it('marks UNKNOWN and does not resend when a booking has no receipt after 10 minutes', async () => {
+    const { processor, calls, chain } = setup({
+      invoice: {
+        pendingAction: 'BOOK_INVOICE',
+        pendingTxHash: TX,
+        pendingSentAt: new Date(now.getTime() - 11 * 60_000),
+      },
+      receipt: null,
+    });
+    await processor.advanceInvoice(ORG, 'vinv-1', now);
+    expect(calls).toEqual(['unknown']);
+    expect(chain.sign).not.toHaveBeenCalled();
+  });
+
+  it('stops for a human when the chain holds a different amount or document under our invoice key', async () => {
+    const { processor, calls, chain } = setup({
+      onChainInvoice: { status: 'OPEN', amount: 1n },
+    });
+    await processor.advanceInvoice(ORG, 'vinv-1', now);
+    expect(calls).toEqual(['unknown']);
+    expect(chain.sign).not.toHaveBeenCalled();
+  });
+
+  it('does not post until the payment is finalized', async () => {
+    const { processor, ledger } = setup({
+      invoice: { status: 'OPEN' },
+      onChainInvoice: { status: 'PAID' },
+      invoicePayment: null,
+    });
+    expect(await processor.advanceInvoice(ORG, 'vinv-1', now)).toEqual({
+      done: false,
+      afterMs: 15_000,
+    });
+    expect(ledger.post).not.toHaveBeenCalled();
+  });
+
+  it('posts a finalized payment as vault cash and invoice revenue, then marks the invoice paid', async () => {
+    const { processor, calls, ledger, store } = setup({
+      invoice: { status: 'OPEN' },
+      onChainInvoice: { status: 'PAID' },
+    });
+    expect(await processor.advanceInvoice(ORG, 'vinv-1', now)).toEqual({
+      done: true,
+    });
+    expect(calls).toEqual(['ledger', 'markInvoicePaid']);
+    expect(ledger.post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reference: 'vault-invoice:vinv-1',
+        assetId: ASSET,
+        lines: [
+          expect.objectContaining({
+            accountId: 'VAULT_CASH',
+            side: 'DEBIT',
+            amountAtomic: '75000000',
+          }),
+          expect.objectContaining({
+            accountId: 'INVOICE_RECEIPTS',
+            side: 'CREDIT',
+            amountAtomic: '75000000',
+          }),
+        ],
+      }),
+    );
+    expect(store.markInvoicePaid).toHaveBeenCalledWith(
+      expect.objectContaining({ payer: CUSTOMER, txHash: TX }),
+    );
+  });
+
+  it('refuses to post a payment whose amount differs from the invoice', async () => {
+    const { processor, ledger, calls } = setup({
+      invoice: { status: 'OPEN' },
+      onChainInvoice: { status: 'PAID' },
+      invoicePayment: {
+        invoiceKey: INVOICE_KEY,
+        payer: CUSTOMER,
+        amount: 1n,
+        txHash: TX,
+        blockNumber: 60n,
+      },
+    });
+    await processor.advanceInvoice(ORG, 'vinv-1', now);
+    expect(ledger.post).not.toHaveBeenCalled();
+    expect(calls).toEqual(['unknown']);
+  });
+
+  it("the cash sync does not book a customer's invoice payment as owner funding, but still books real deposits", async () => {
+    const OWNER = `0x${'b'.repeat(40)}` as Address;
+    const { processor, ledger, chain } = setup({
+      invoice: { status: 'OPEN' },
+      onChainInvoice: { status: 'PAID' },
+      cashSyncedBlock: 10n,
+      transfers: [
+        {
+          txHash: `0x${'7'.repeat(64)}`,
+          blockNumber: 55n,
+          logIndex: 0,
+          from: OWNER,
+          to: VAULT,
+          value: 500n,
+        },
+        {
+          txHash: TX,
+          blockNumber: 60n,
+          logIndex: 0,
+          from: CUSTOMER,
+          to: VAULT,
+          value: 75_000_000n,
+        },
+      ],
+    });
+    vi.mocked(chain.receipt).mockImplementation(async (_vault, hash) => ({
+      status: 'success',
+      blockNumber: 60n,
+      payments: [],
+      invoicePayments:
+        hash === TX
+          ? [
+              {
+                invoiceKey: INVOICE_KEY,
+                payer: CUSTOMER,
+                amount: 75_000_000n,
+                txHash: TX,
+                blockNumber: 60n,
+              },
+            ]
+          : [],
+    }));
+    await processor.advanceInvoice(ORG, 'vinv-1', now);
+    expect(
+      vi
+        .mocked(ledger.post)
+        .mock.calls.map(
+          ([input]) =>
+            `${input.reference.split(':')[0]} ${input.lines[0]?.accountId}->${input.lines[1]?.accountId}`,
+        ),
+    ).toEqual([
+      'vault-transfer VAULT_CASH->VAULT_FUNDING',
+      'vault-invoice VAULT_CASH->INVOICE_RECEIPTS',
+    ]);
   });
 });

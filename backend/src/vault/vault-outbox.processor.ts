@@ -19,12 +19,18 @@ import {
   type VaultCall,
   type VaultChain,
 } from './vault-chain.js';
-import { VaultService } from './vault.service.js';
+import {
+  VaultService,
+  invoiceDocHash,
+  invoiceKeyFor,
+} from './vault.service.js';
 import {
   ADVANCE_TOPIC,
+  INVOICE_ADVANCE_TOPIC,
   VAULT_STORE,
   type BillRecord,
   type BindingRecord,
+  type VaultInvoiceRecord,
   type VaultStore,
 } from './vault.types.js';
 
@@ -35,12 +41,14 @@ const DONE: Next = { done: true };
 const later = (afterMs: number): Next => ({ done: false, afterMs });
 const UNCONFIRMED_AFTER_MS = 10 * 60_000;
 const MAX_ATTEMPTS = 200;
+const SWEEP_EVERY_MS = 15_000;
 
 @Injectable()
 export class VaultOutboxProcessor implements OnModuleDestroy {
   private readonly prisma: PrismaClient;
   private stopping = false;
   private loop?: Promise<void>;
+  private lastSweep = 0;
 
   constructor(
     @Inject(APP_ENVIRONMENT) private readonly environment: AppEnvironment,
@@ -67,12 +75,21 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
   async drainOnce(now = new Date()): Promise<boolean> {
     const event = await this.claim(now);
     if (!event) return false;
+    const invoice = event.topic === INVOICE_ADVANCE_TOPIC;
     let next: Next;
     try {
       next =
         event.attempts > MAX_ATTEMPTS
-          ? await this.giveUp(event.organizationId, event.aggregateId)
-          : await this.advance(event.organizationId, event.aggregateId, now);
+          ? invoice
+            ? await this.giveUpInvoice(event.organizationId, event.aggregateId)
+            : await this.giveUp(event.organizationId, event.aggregateId)
+          : invoice
+            ? await this.advanceInvoice(
+                event.organizationId,
+                event.aggregateId,
+                now,
+              )
+            : await this.advance(event.organizationId, event.aggregateId, now);
     } catch {
       next = later(30_000);
     }
@@ -176,6 +193,217 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
           await this.store.settle({ organizationId, billId, status: 'BOOKED' });
         return this.route(binding, bill, now);
     }
+  }
+
+  /**
+   * Finds work the outbox can't announce itself: issued invoices not yet on chain, and open ones that were paid by a
+   * customer or withdrawn in Coffer since we last looked.
+   */
+  async sweepInvoices(): Promise<void> {
+    if (!this.environment.CELO_VAULT_ENABLED) return;
+    for (const invoice of await this.store.invoicesToBook(50)) {
+      await this.store.createVaultInvoice({
+        organizationId: invoice.organizationId,
+        invoiceId: invoice.invoiceId,
+        invoiceKey: invoiceKeyFor(invoice.organizationId, invoice.invoiceId),
+        docHash: invoiceDocHash(invoice),
+        vaultAddress: invoice.vaultAddress,
+        amountAtomic: invoice.totalAmountAtomic,
+      });
+    }
+    // ponytail: one status read per open invoice per sweep; scan InvoicePaid logs with a cursor when there are hundreds.
+    for (const row of await this.store.liveVaultInvoices(500)) {
+      if (row.status !== 'OPEN' || row.pendingTxHash) continue;
+      const withdrawn =
+        row.invoiceStatus === 'VOID' || row.invoiceStatus === 'EXPIRED';
+      if (
+        withdrawn ||
+        (await this.chain.invoice(row.vaultAddress, row.invoiceKey)).status !==
+          'OPEN'
+      )
+        await this.store.requeueInvoice(
+          row.organizationId,
+          row.id,
+          null,
+          'sweep',
+        );
+    }
+  }
+
+  /** One step of an on-chain invoice's life: book it, cancel it if Coffer withdrew it, post it once paid. */
+  async advanceInvoice(
+    organizationId: string,
+    id: string,
+    now: Date,
+  ): Promise<Next> {
+    if (!this.environment.CELO_VAULT_ENABLED) return later(5 * 60_000);
+    const row = await this.store.vaultInvoice(organizationId, id);
+    if (!row || ['PAID', 'CANCELLED', 'UNKNOWN'].includes(row.status))
+      return DONE;
+    const binding = await this.store.binding(organizationId);
+    if (!binding || binding.vaultAddress !== row.vaultAddress) return DONE;
+
+    if (row.pendingTxHash) {
+      const receipt = await this.chain.receipt(
+        row.vaultAddress,
+        row.pendingTxHash,
+      );
+      if (!receipt) {
+        // Never rebroadcast: the transaction may still land.
+        if (
+          now.getTime() - (row.pendingSentAt?.getTime() ?? 0) >
+          UNCONFIRMED_AFTER_MS
+        ) {
+          await this.store.markInvoiceUnknown(organizationId, id);
+          return DONE;
+        }
+        return later(15_000);
+      }
+      if (receipt.blockNumber > (await this.chain.finalizedBlock()))
+        return later(15_000);
+      await this.store.settleInvoice({
+        organizationId,
+        id,
+        status: row.status,
+      });
+      // A reverted cancel usually means the customer paid first; the read below decides.
+      if (
+        receipt.status === 'reverted' &&
+        row.pendingAction !== 'CANCEL_INVOICE'
+      )
+        return later(30_000);
+    }
+
+    const onChain = await this.chain.invoice(row.vaultAddress, row.invoiceKey);
+    if (
+      onChain.status !== 'NONE' &&
+      (onChain.amount !== BigInt(row.amountAtomic) ||
+        onChain.docHash.toLowerCase() !== row.docHash)
+    ) {
+      // Our key booked something else under this id. Stop and make a human look.
+      await this.store.markInvoiceUnknown(organizationId, id);
+      return DONE;
+    }
+    const withdrawn =
+      row.invoiceStatus === 'VOID' || row.invoiceStatus === 'EXPIRED';
+    switch (onChain.status) {
+      case 'NONE':
+        if (withdrawn) {
+          await this.store.settleInvoice({
+            organizationId,
+            id,
+            status: 'CANCELLED',
+          });
+          return DONE;
+        }
+        return this.sendInvoice(
+          row,
+          {
+            fn: 'bookInvoice',
+            invoiceKey: row.invoiceKey,
+            amount: BigInt(row.amountAtomic),
+            docHash: row.docHash,
+          },
+          now,
+        );
+      case 'OPEN':
+        if (withdrawn)
+          return this.sendInvoice(
+            row,
+            { fn: 'cancelInvoice', invoiceKey: row.invoiceKey },
+            now,
+          );
+        if (row.status !== 'OPEN')
+          await this.store.settleInvoice({
+            organizationId,
+            id,
+            status: 'OPEN',
+          });
+        // Waiting for the customer; the sweep requeues it once paid or withdrawn.
+        return DONE;
+      case 'CANCELLED':
+        await this.store.settleInvoice({
+          organizationId,
+          id,
+          status: 'CANCELLED',
+        });
+        return DONE;
+      case 'PAID':
+        return this.postInvoice(binding, row, now);
+    }
+  }
+
+  private async sendInvoice(
+    row: VaultInvoiceRecord,
+    call: VaultCall,
+    now: Date,
+  ): Promise<Next> {
+    const state = await this.chain.vaultState(row.vaultAddress);
+    // The owner paused or rotated the agent; it can't book or cancel. Wait for them.
+    if (state.agent !== this.chain.agentAddress()) return later(5 * 60_000);
+    const { hash, raw } = await this.chain.sign(row.vaultAddress, call);
+    await this.store.recordInvoicePending({
+      organizationId: row.organizationId,
+      id: row.id,
+      action: call.fn === 'cancelInvoice' ? 'CANCEL_INVOICE' : 'BOOK_INVOICE',
+      txHash: hash,
+      sentAt: now,
+    });
+    try {
+      await this.chain.broadcast(raw);
+    } catch {
+      // Unknown whether the node took it; the receipt lookup decides.
+    }
+    return later(5_000);
+  }
+
+  /** Ledger only from a finalized InvoicePaid event for exactly this invoice and amount. */
+  private async postInvoice(
+    binding: BindingRecord,
+    row: VaultInvoiceRecord,
+    now: Date,
+  ): Promise<Next> {
+    const event = await this.chain.invoicePayment(
+      row.vaultAddress,
+      row.invoiceKey,
+      binding.fromBlock,
+    );
+    if (!event) return later(15_000);
+    if (event.amount !== BigInt(row.amountAtomic)) {
+      await this.store.markInvoiceUnknown(row.organizationId, row.id);
+      return DONE;
+    }
+    await this.vaults.ensureAsset();
+    await this.syncCash(binding, event.blockNumber);
+    const posted = await this.journal(
+      row.organizationId,
+      binding.assetId,
+      `vault-invoice:${row.id}`,
+      'invoice paid into vault',
+      await this.account(row.organizationId, binding.assetId, 'VAULT_CASH'),
+      await this.account(
+        row.organizationId,
+        binding.assetId,
+        'INVOICE_RECEIPTS',
+      ),
+      row.amountAtomic,
+    );
+    await this.store.markInvoicePaid({
+      organizationId: row.organizationId,
+      id: row.id,
+      payer: event.payer,
+      txHash: event.txHash,
+      journalId: posted.journal.id,
+      paidAt: now,
+    });
+    return DONE;
+  }
+
+  private async giveUpInvoice(organizationId: string, id: string) {
+    const row = await this.store.vaultInvoice(organizationId, id);
+    if (row && (row.status === 'BOOKING' || row.pendingTxHash))
+      await this.store.markInvoiceUnknown(organizationId, id);
+    return DONE;
   }
 
   private async route(
@@ -341,7 +569,7 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
 
   /**
    * Bring vault cash in the ledger up to `upTo`: the opening balance at binding, owner deposits and withdrawals.
-   * Bill payments are skipped here because each bill posts its own. Every journal is idempotent by reference, so a
+   * Bill payments and invoice payments are skipped here because each bill and invoice posts its own. Every journal is idempotent by reference, so a
    * crash mid-sync only repeats work. Afterwards ledger cash >= real vault balance + unposted bill payments >= 0.
    */
   private async syncCash(binding: BindingRecord, upTo: bigint): Promise<void> {
@@ -384,6 +612,14 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
     for (const t of transfers) {
       const reference = `vault-transfer:${t.txHash}:${t.logIndex}`;
       if (t.to === vault && t.from !== vault) {
+        const receipt = await this.chain.receipt(vault, t.txHash);
+        if (
+          !receipt ||
+          receipt.invoicePayments.some(
+            (p) => p.payer === t.from && p.amount === t.value,
+          )
+        )
+          continue;
         await this.journal(
           organizationId,
           assetId,
@@ -413,7 +649,7 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
   private async account(
     organizationId: string,
     assetId: string,
-    code: 'VAULT_CASH' | 'VAULT_FUNDING' | 'VENDOR_BILLS',
+    code: 'VAULT_CASH' | 'VAULT_FUNDING' | 'VENDOR_BILLS' | 'INVOICE_RECEIPTS',
   ) {
     const spec = {
       VAULT_CASH: {
@@ -427,6 +663,10 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
       VENDOR_BILLS: {
         name: 'Vendor bills',
         accountType: LedgerAccountType.EXPENSE,
+      },
+      INVOICE_RECEIPTS: {
+        name: 'Invoices paid into pay vault',
+        accountType: LedgerAccountType.REVENUE,
       },
     }[code];
     return (
@@ -478,7 +718,7 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
       const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT "id" FROM "OutboxEvent"
         WHERE "publishedAt" IS NULL
-          AND "topic" = ${ADVANCE_TOPIC}
+          AND "topic" IN (${ADVANCE_TOPIC}, ${INVOICE_ADVANCE_TOPIC})
           AND "availableAt" <= ${now}
           AND ("claimedAt" IS NULL OR "claimedAt" < ${new Date(now.getTime() - 5 * 60_000)})
         ORDER BY "availableAt"
@@ -497,6 +737,10 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
   private async run(): Promise<void> {
     while (!this.stopping) {
       try {
+        if (Date.now() - this.lastSweep > SWEEP_EVERY_MS) {
+          this.lastSweep = Date.now();
+          await this.sweepInvoices();
+        }
         if (!(await this.drainOnce())) await delay(1000);
       } catch {
         await delay(1000);

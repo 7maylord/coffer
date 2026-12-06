@@ -99,6 +99,8 @@ describe('generated OpenAPI', () => {
       '/v1/orgs/{orgId}/vault/bills/{billId}/reconcile',
       '/v1/orgs/{orgId}/vault/bills/{billId}/refresh',
       '/v1/orgs/{orgId}/vault/binding',
+      '/v1/orgs/{orgId}/vault/invoices',
+      '/v1/orgs/{orgId}/vault/invoices/{vaultInvoiceId}/reconcile',
       '/v1/orgs/{orgId}/vault/payees',
       '/v1/orgs/{orgId}/vault/payees/{payeeId}/confirm-address',
       '/v1/public/invoices/{publicToken}',
@@ -109,6 +111,7 @@ describe('generated OpenAPI', () => {
       '/v1/public/invoices/{publicToken}/payments/{paymentId}/poll',
       '/v1/public/invoices/{publicToken}/quotes',
       '/v1/public/invoices/{publicToken}/settlement/assets',
+      '/v1/public/invoices/{publicToken}/vault',
       '/v1/settlement/assets',
       '/v1/settlement/intents/assets',
     ]);

@@ -205,6 +205,7 @@ model Organization {
   payVaultBinding          PayVaultBinding?
   payees                   Payee[]
   vendorBills              VendorBill[]
+  vaultInvoices            VaultInvoice[]
 }
 
 model Membership {
@@ -311,6 +312,7 @@ model Invoice {
   paymentAttempts        PaymentAttempt[]
   quotes                 QuoteSnapshot[]
   financeAgentRuns       FinanceAgentRun[]
+  vaultInvoice           VaultInvoice?
 
   @@unique([id, organizationId])
   @@unique([organizationId, invoiceNumber])
@@ -1227,4 +1229,39 @@ model VendorBill {
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, status, createdAt])
   @@index([payeeId, status])
+}
+
+enum VaultInvoiceStatus {
+  BOOKING
+  OPEN
+  PAID
+  CANCELLED
+  UNKNOWN
+}
+
+/// An issued invoice booked on the organization's pay vault: payable once, exactly, and only into the vault.
+model VaultInvoice {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @db.Uuid
+  invoiceId      String             @unique @db.Uuid
+  invoiceKey     String             @unique
+  docHash        String
+  vaultAddress   String
+  amountAtomic   Decimal            @db.Decimal(78, 0)
+  status         VaultInvoiceStatus @default(BOOKING)
+  pendingAction  String?
+  pendingTxHash  String?
+  pendingSentAt  DateTime?
+  paidTxHash     String?
+  payerAddress   String?
+  paidAt         DateTime?
+  journalId      String?            @db.Uuid
+  version        Int                @default(1)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  invoice        Invoice            @relation(fields: [invoiceId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([invoiceId, organizationId])
+  @@index([organizationId, status])
 }

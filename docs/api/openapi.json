@@ -13872,6 +13872,80 @@
         ]
       }
     },
+    "/v1/orgs/{orgId}/vault/invoices": {
+      "get": {
+        "operationId": "Vault.invoices",
+        "parameters": [
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Invoices booked on the vault and their on-chain state",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/v1/orgs/{orgId}/vault/invoices/{vaultInvoiceId}/reconcile": {
+      "post": {
+        "operationId": "Vault.reconcileInvoice",
+        "parameters": [
+          {
+            "name": "vaultInvoiceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Operator: resolve an UNKNOWN vault invoice by letting the chain decide",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
     "/v1/orgs/{orgId}/vault/bills/{billId}/reconcile": {
       "post": {
         "operationId": "Vault.reconcile",
@@ -13914,6 +13988,30 @@
         "summary": "Operator: resolve an UNKNOWN bill by letting the chain decide",
         "tags": [
           "vault"
+        ]
+      }
+    },
+    "/v1/public/invoices/{publicToken}/vault": {
+      "get": {
+        "operationId": "PublicVaultInvoice.vault",
+        "parameters": [
+          {
+            "name": "publicToken",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "What a wallet needs to pay this invoice into the business vault",
+        "tags": [
+          "public-invoices"
         ]
       }
     }

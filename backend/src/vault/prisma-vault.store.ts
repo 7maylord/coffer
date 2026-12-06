@@ -4,9 +4,11 @@ import {
   PayeeStatus,
   Prisma,
   PrismaClient,
+  VaultInvoiceStatus,
   VendorBillStatus,
   type Payee,
   type PayVaultBinding,
+  type VaultInvoice,
   type VendorBill,
 } from '@prisma/client';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
@@ -14,6 +16,9 @@ import { classifyIntake } from './bill-routing.js';
 import type { Address } from './vault-chain.js';
 import {
   ADVANCE_TOPIC,
+  INVOICE_ADVANCE_TOPIC,
+  type InvoiceToBook,
+  type VaultInvoiceRecord,
   type BillRecord,
   type BindingRecord,
   type PayeeRecord,
@@ -462,6 +467,242 @@ export class PrismaVaultStore implements VaultStore, OnModuleDestroy {
     );
   }
 
+  async invoicesToBook(limit: number): Promise<InvoiceToBook[]> {
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        organizationId: string;
+        invoiceId: string;
+        invoiceNumber: string;
+        currency: string;
+        totalAmountAtomic: string;
+        customer: unknown;
+        lineItems: unknown;
+        dueDate: Date;
+        vaultAddress: string;
+      }>
+    >(Prisma.sql`
+      SELECT i."organizationId", i."id" AS "invoiceId", i."invoiceNumber", i."currency",
+             i."totalAmountAtomic"::text AS "totalAmountAtomic", i."customer", i."lineItems",
+             i."dueDate", b."vaultAddress"
+      FROM "Invoice" i
+      JOIN "PayVaultBinding" b
+        ON b."organizationId" = i."organizationId" AND b."assetId" = i."currency"
+      LEFT JOIN "VaultInvoice" v ON v."invoiceId" = i."id"
+      WHERE i."status" = 'ISSUED' AND v."id" IS NULL
+      ORDER BY i."issuedAt"
+      LIMIT ${limit}
+    `);
+    return rows.map((row) => ({
+      ...row,
+      vaultAddress: row.vaultAddress as Address,
+    }));
+  }
+
+  async createVaultInvoice(
+    input: Parameters<VaultStore['createVaultInvoice']>[0],
+  ) {
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const row = await tx.vaultInvoice.create({
+          data: {
+            organizationId: input.organizationId,
+            invoiceId: input.invoiceId,
+            invoiceKey: input.invoiceKey,
+            docHash: input.docHash,
+            vaultAddress: input.vaultAddress,
+            amountAtomic: new Prisma.Decimal(input.amountAtomic),
+          },
+        });
+        await enqueue(tx, input.organizationId, row.id, INVOICE_ADVANCE_TOPIC);
+        await audit(
+          tx,
+          input.organizationId,
+          null,
+          'VAULT_INVOICE_CREATED',
+          'VAULT_INVOICE',
+          row.id,
+          {
+            invoiceId: input.invoiceId,
+            invoiceKey: input.invoiceKey,
+            docHash: input.docHash,
+            amountAtomic: input.amountAtomic,
+          },
+        );
+      });
+    } catch (error) {
+      // Another sweep got there first.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      )
+        return;
+      throw error;
+    }
+  }
+
+  async liveVaultInvoices(limit: number) {
+    const rows = await this.prisma.vaultInvoice.findMany({
+      where: {
+        status: { in: [VaultInvoiceStatus.BOOKING, VaultInvoiceStatus.OPEN] },
+      },
+      include: { invoice: { select: { status: true } } },
+      orderBy: { updatedAt: 'asc' },
+      take: limit,
+    });
+    return rows.map(toVaultInvoice);
+  }
+
+  async vaultInvoices(organizationId: string) {
+    const rows = await this.prisma.vaultInvoice.findMany({
+      where: { organizationId },
+      include: { invoice: { select: { status: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+    return rows.map(toVaultInvoice);
+  }
+
+  async vaultInvoice(organizationId: string, id: string) {
+    const row = await this.prisma.vaultInvoice.findFirst({
+      where: { id, organizationId },
+      include: { invoice: { select: { status: true } } },
+    });
+    return row ? toVaultInvoice(row) : null;
+  }
+
+  async vaultInvoiceFor(invoiceId: string) {
+    const row = await this.prisma.vaultInvoice.findUnique({
+      where: { invoiceId },
+      include: { invoice: { select: { status: true } } },
+    });
+    return row ? toVaultInvoice(row) : null;
+  }
+
+  async recordInvoicePending(
+    input: Parameters<VaultStore['recordInvoicePending']>[0],
+  ) {
+    const result = await this.prisma.vaultInvoice.updateMany({
+      where: {
+        id: input.id,
+        organizationId: input.organizationId,
+        pendingTxHash: null,
+      },
+      data: {
+        pendingAction: input.action,
+        pendingTxHash: input.txHash,
+        pendingSentAt: input.sentAt,
+        version: { increment: 1 },
+      },
+    });
+    if (result.count !== 1)
+      throw new VaultConflictError('Invoice already has a pending transaction');
+  }
+
+  async settleInvoice(input: Parameters<VaultStore['settleInvoice']>[0]) {
+    await this.prisma.vaultInvoice.updateMany({
+      where: { id: input.id, organizationId: input.organizationId },
+      data: {
+        status: input.status,
+        pendingAction: null,
+        pendingTxHash: null,
+        pendingSentAt: null,
+        version: { increment: 1 },
+      },
+    });
+  }
+
+  markInvoicePaid(input: Parameters<VaultStore['markInvoicePaid']>[0]) {
+    return this.serializable(async (tx) => {
+      const row = await tx.vaultInvoice.findFirst({
+        where: { id: input.id, organizationId: input.organizationId },
+      });
+      if (!row) throw new VaultNotFoundError('Vault invoice not found');
+      if (row.status === VaultInvoiceStatus.PAID) return;
+      await tx.vaultInvoice.update({
+        where: { id: row.id },
+        data: {
+          status: VaultInvoiceStatus.PAID,
+          paidTxHash: input.txHash,
+          payerAddress: input.payer,
+          paidAt: input.paidAt,
+          journalId: input.journalId,
+          pendingAction: null,
+          pendingTxHash: null,
+          pendingSentAt: null,
+          version: { increment: 1 },
+        },
+      });
+      // A void invoice that was still paid keeps its status; the money and its journal are recorded above.
+      const invoice = await tx.invoice.updateMany({
+        where: {
+          id: row.invoiceId,
+          organizationId: input.organizationId,
+          status: { in: ['ISSUED', 'EXPIRED'] },
+        },
+        data: {
+          status: 'PAID',
+          paidAt: input.paidAt,
+          verifiedReceivedAtomic: row.amountAtomic,
+          version: { increment: 1 },
+        },
+      });
+      await audit(
+        tx,
+        input.organizationId,
+        null,
+        'VAULT_INVOICE_PAID',
+        'VAULT_INVOICE',
+        row.id,
+        {
+          invoiceId: row.invoiceId,
+          payer: input.payer,
+          txHash: input.txHash,
+          journalId: input.journalId,
+          invoiceMarkedPaid: invoice.count === 1,
+        },
+      );
+    });
+  }
+
+  async markInvoiceUnknown(organizationId: string, id: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.vaultInvoice.updateMany({
+        where: { id, organizationId },
+        data: { status: VaultInvoiceStatus.UNKNOWN, version: { increment: 1 } },
+      });
+      await audit(
+        tx,
+        organizationId,
+        null,
+        'VAULT_INVOICE_UNKNOWN',
+        'VAULT_INVOICE',
+        id,
+        {},
+      );
+    });
+  }
+
+  async requeueInvoice(
+    organizationId: string,
+    id: string,
+    actorUserId: string | null,
+    reason: string,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      await enqueue(tx, organizationId, id, INVOICE_ADVANCE_TOPIC);
+      if (actorUserId)
+        await audit(
+          tx,
+          organizationId,
+          actorUserId,
+          'VAULT_INVOICE_REQUEUED',
+          'VAULT_INVOICE',
+          id,
+          { reason },
+        );
+    });
+  }
+
   async onModuleDestroy() {
     await this.prisma.$disconnect();
   }
@@ -482,15 +723,23 @@ export class PrismaVaultStore implements VaultStore, OnModuleDestroy {
   }
 }
 
-/** (Re)schedules the bill's single advance event; the processor runs it until the bill needs nobody. */
-async function enqueue(tx: Tx, organizationId: string, billId: string) {
+/** (Re)schedules the record's single advance event; the processor runs it until it needs nobody. */
+async function enqueue(
+  tx: Tx,
+  organizationId: string,
+  aggregateId: string,
+  topic = ADVANCE_TOPIC,
+) {
   await tx.outboxEvent.upsert({
-    where: { topic_aggregateId: { topic: ADVANCE_TOPIC, aggregateId: billId } },
+    where: { topic_aggregateId: { topic, aggregateId } },
     create: {
       organizationId,
-      topic: ADVANCE_TOPIC,
-      aggregateId: billId,
-      payload: { billId },
+      topic,
+      aggregateId,
+      payload:
+        topic === ADVANCE_TOPIC
+          ? { billId: aggregateId }
+          : { vaultInvoiceId: aggregateId },
     },
     update: {
       publishedAt: null,
@@ -574,6 +823,30 @@ function toBill(row: VendorBill): BillRecord {
     paidBy: row.paidBy as BillRecord['paidBy'],
     journalId: row.journalId,
     createdAt: row.createdAt,
+  };
+}
+
+function toVaultInvoice(
+  row: VaultInvoice & { invoice: { status: string } },
+): VaultInvoiceRecord {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    invoiceId: row.invoiceId,
+    invoiceKey: row.invoiceKey as `0x${string}`,
+    docHash: row.docHash as `0x${string}`,
+    vaultAddress: row.vaultAddress as Address,
+    amountAtomic: row.amountAtomic.toFixed(0),
+    status: row.status,
+    pendingAction: row.pendingAction as VaultInvoiceRecord['pendingAction'],
+    pendingTxHash: row.pendingTxHash as `0x${string}` | null,
+    pendingSentAt: row.pendingSentAt,
+    paidTxHash: row.paidTxHash,
+    payerAddress: row.payerAddress as Address | null,
+    paidAt: row.paidAt,
+    journalId: row.journalId,
+    createdAt: row.createdAt,
+    invoiceStatus: row.invoice.status as VaultInvoiceRecord['invoiceStatus'],
   };
 }
 

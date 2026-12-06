@@ -3,6 +3,7 @@ import type { PayeeStatus } from './bill-routing.js';
 
 export const VAULT_STORE = Symbol('VAULT_STORE');
 export const ADVANCE_TOPIC = 'vault.bill.advance';
+export const INVOICE_ADVANCE_TOPIC = 'vault.invoice.advance';
 
 export type BillStatus =
   | 'HELD'
@@ -57,6 +58,48 @@ export interface BillRecord {
   paidBy: 'AUTOPAID' | 'APPROVED' | null;
   journalId: string | null;
   createdAt: Date;
+}
+
+export type VaultInvoiceStatus =
+  | 'BOOKING'
+  | 'OPEN'
+  | 'PAID'
+  | 'CANCELLED'
+  | 'UNKNOWN';
+export type InvoicePendingAction = 'BOOK_INVOICE' | 'CANCEL_INVOICE';
+
+export interface VaultInvoiceRecord {
+  id: string;
+  organizationId: string;
+  invoiceId: string;
+  invoiceKey: `0x${string}`;
+  docHash: `0x${string}`;
+  vaultAddress: Address;
+  amountAtomic: string;
+  status: VaultInvoiceStatus;
+  pendingAction: InvoicePendingAction | null;
+  pendingTxHash: `0x${string}` | null;
+  pendingSentAt: Date | null;
+  paidTxHash: string | null;
+  payerAddress: Address | null;
+  paidAt: Date | null;
+  journalId: string | null;
+  createdAt: Date;
+  /** The Coffer invoice's own status: VOID or EXPIRED means the on-chain invoice must be cancelled. */
+  invoiceStatus: 'DRAFT' | 'ISSUED' | 'EXPIRED' | 'VOID' | 'PAID';
+}
+
+/** An issued invoice in a bound vault's asset that is not on chain yet. */
+export interface InvoiceToBook {
+  organizationId: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  currency: string;
+  totalAmountAtomic: string;
+  customer: unknown;
+  lineItems: unknown;
+  dueDate: Date;
+  vaultAddress: Address;
 }
 
 export class VaultConflictError extends Error {}
@@ -133,4 +176,52 @@ export interface VaultStore {
     assetId: string,
     since: Date,
   ): Promise<bigint>;
+  /** Issued invoices in their organization's vault asset that have no on-chain record yet. */
+  invoicesToBook(limit: number): Promise<InvoiceToBook[]>;
+  /** Creates the record and schedules booking; a second call for the same invoice is a no-op. */
+  createVaultInvoice(input: {
+    organizationId: string;
+    invoiceId: string;
+    invoiceKey: `0x${string}`;
+    docHash: `0x${string}`;
+    vaultAddress: Address;
+    amountAtomic: string;
+  }): Promise<void>;
+  /** Booking or open on chain: the sweep re-checks these for payment or a void. */
+  liveVaultInvoices(limit: number): Promise<VaultInvoiceRecord[]>;
+  vaultInvoices(organizationId: string): Promise<VaultInvoiceRecord[]>;
+  vaultInvoice(
+    organizationId: string,
+    id: string,
+  ): Promise<VaultInvoiceRecord | null>;
+  vaultInvoiceFor(invoiceId: string): Promise<VaultInvoiceRecord | null>;
+  recordInvoicePending(input: {
+    organizationId: string;
+    id: string;
+    action: InvoicePendingAction;
+    txHash: `0x${string}`;
+    sentAt: Date;
+  }): Promise<void>;
+  settleInvoice(input: {
+    organizationId: string;
+    id: string;
+    status: VaultInvoiceStatus;
+  }): Promise<void>;
+  /** Records the on-chain payment and marks the Coffer invoice paid, atomically. */
+  markInvoicePaid(input: {
+    organizationId: string;
+    id: string;
+    payer: Address;
+    txHash: string;
+    journalId: string;
+    paidAt: Date;
+  }): Promise<void>;
+  markInvoiceUnknown(organizationId: string, id: string): Promise<void>;
+  /** Re-enqueues an invoice; audited when a person asked for it. */
+  requeueInvoice(
+    organizationId: string,
+    id: string,
+    actorUserId: string | null,
+    reason: string,
+  ): Promise<void>;
 }
