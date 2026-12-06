@@ -1,11 +1,13 @@
 import {
   Body,
+  ConflictException,
   Controller,
   Get,
   Headers,
   Inject,
   Post,
   Res,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
@@ -19,63 +21,38 @@ import {
 import type { Response } from 'express';
 import { z } from 'zod';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
+import { AuthService } from './auth.service.js';
+import { EmailInUse, WalletInUse } from './prisma-auth.store.js';
 import {
-  AuthFailure,
-  AuthService,
-  type CompleteNearAuthInput,
-} from './auth.service.js';
+  PrivyNotConfigured,
+  PrivyTokenRejected,
+} from './privy-token.verifier.js';
 import { readCookie } from './session-cookie.js';
 
-const verifySchema = z
+// Privy JWTs are a few KB; the cap only bounds parsing work.
+const privySchema = z
   .object({
-    challengeId: z.string().uuid(),
-    accountId: z
-      .string()
-      .min(2)
-      .max(64)
-      .regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/),
-    publicKey: z.string().min(10).max(4096),
-    signature: z.string().min(4).max(8192),
-    nonce: z.string().min(44).max(44),
-    state: z
-      .string()
-      .min(43)
-      .max(43)
-      .regex(/^[A-Za-z0-9_-]+$/),
+    accessToken: z.string().min(20).max(16_384),
+    identityToken: z.string().min(20).max(16_384),
   })
   .strict();
-
-const challengeResponseSchema: SchemaObject = {
-  type: 'object',
-  additionalProperties: false,
-  required: [
-    'challengeId',
-    'network',
-    'message',
-    'recipient',
-    'nonce',
-    'state',
-    'expiresAt',
-  ],
-  properties: {
-    challengeId: { type: 'string', format: 'uuid' },
-    network: { type: 'string', enum: ['testnet'] },
-    message: { type: 'string' },
-    recipient: { type: 'string', format: 'uri' },
-    nonce: { type: 'string' },
-    state: { type: 'string' },
-    expiresAt: { type: 'string', format: 'date-time' },
-  },
-};
 
 const sessionResponseSchema: SchemaObject = {
   type: 'object',
   additionalProperties: false,
-  required: ['sessionId', 'userId', 'expiresAt', 'wallets', 'memberships'],
+  required: [
+    'sessionId',
+    'userId',
+    'expiresAt',
+    'email',
+    'wallets',
+    'memberships',
+  ],
   properties: {
     sessionId: { type: 'string' },
     userId: { type: 'string' },
     expiresAt: { type: 'string', format: 'date-time' },
+    email: { type: 'string', format: 'email', nullable: true },
     wallets: {
       type: 'array',
       items: {
@@ -115,38 +92,18 @@ export class AuthController {
     this.secureCookies = new URL(environment.WEB_URL).protocol === 'https:';
   }
 
-  @Post('near/challenge')
-  @ApiOperation({ summary: 'Create a one-time NEP-413 login challenge' })
-  @ApiResponse({
-    status: 201,
-    description: 'Five-minute signing challenge',
-    schema: challengeResponseSchema,
+  @Post('privy')
+  @ApiOperation({
+    summary: 'Exchange verified Privy tokens for a Coffer session',
   })
-  createNearChallenge() {
-    return this.auth.createNearChallenge();
-  }
-
-  @Post('near/verify')
-  @ApiOperation({ summary: 'Verify NEP-413 proof and create a session' })
   @ApiBody({
     schema: {
       type: 'object',
       additionalProperties: false,
-      required: [
-        'challengeId',
-        'accountId',
-        'publicKey',
-        'signature',
-        'nonce',
-        'state',
-      ],
+      required: ['accessToken', 'identityToken'],
       properties: {
-        challengeId: { type: 'string', format: 'uuid' },
-        accountId: { type: 'string' },
-        publicKey: { type: 'string' },
-        signature: { type: 'string' },
-        nonce: { type: 'string' },
-        state: { type: 'string' },
+        accessToken: { type: 'string' },
+        identityToken: { type: 'string' },
       },
     },
   })
@@ -163,38 +120,51 @@ export class AuthController {
       },
     },
   })
-  @ApiResponse({ status: 401, description: 'Invalid, expired, or used proof' })
-  async verifyNear(
+  @ApiResponse({ status: 401, description: 'Invalid or expired Privy token' })
+  @ApiResponse({
+    status: 409,
+    description: 'Email or wallet already belongs to another Coffer user',
+  })
+  @ApiResponse({ status: 503, description: 'Privy login is not configured' })
+  async privy(
     @Body() body: unknown,
     @Res({ passthrough: true }) response: Response,
   ) {
-    let input: CompleteNearAuthInput;
+    const parsed = privySchema.safeParse(body);
+    if (!parsed.success) throw new UnauthorizedException();
+    let result;
     try {
-      input = verifySchema.parse(body);
-    } catch {
-      throw new UnauthorizedException();
-    }
-    try {
-      const result = await this.auth.completeNearAuth(input);
-      const cookieOptions = {
-        secure: this.secureCookies,
-        sameSite: 'strict' as const,
-        path: '/',
-        maxAge: new Date(result.expiresAt).getTime() - Date.now(),
-      };
-      response.cookie('coffer_session', result.sessionToken, {
-        ...cookieOptions,
-        httpOnly: true,
-      });
-      response.cookie('coffer_csrf', result.csrfToken, {
-        ...cookieOptions,
-        httpOnly: false,
-      });
-      return { userId: result.userId, expiresAt: result.expiresAt };
+      result = await this.auth.completePrivyAuth(
+        parsed.data.accessToken,
+        parsed.data.identityToken,
+      );
     } catch (error) {
-      if (error instanceof AuthFailure) throw new UnauthorizedException();
+      if (error instanceof PrivyTokenRejected) {
+        throw new UnauthorizedException();
+      }
+      if (error instanceof PrivyNotConfigured) {
+        throw new ServiceUnavailableException();
+      }
+      if (error instanceof EmailInUse || error instanceof WalletInUse) {
+        throw new ConflictException();
+      }
       throw error;
     }
+    const cookieOptions = {
+      secure: this.secureCookies,
+      sameSite: 'strict' as const,
+      path: '/',
+      maxAge: new Date(result.expiresAt).getTime() - Date.now(),
+    };
+    response.cookie('coffer_session', result.sessionToken, {
+      ...cookieOptions,
+      httpOnly: true,
+    });
+    response.cookie('coffer_csrf', result.csrfToken, {
+      ...cookieOptions,
+      httpOnly: false,
+    });
+    return { userId: result.userId, expiresAt: result.expiresAt };
   }
 
   @Get('session')

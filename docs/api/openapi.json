@@ -125,70 +125,9 @@
         ]
       }
     },
-    "/v1/auth/near/challenge": {
+    "/v1/auth/privy": {
       "post": {
-        "operationId": "Auth.createNearChallenge",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": "Five-minute signing challenge",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "challengeId",
-                    "network",
-                    "message",
-                    "recipient",
-                    "nonce",
-                    "state",
-                    "expiresAt"
-                  ],
-                  "properties": {
-                    "challengeId": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "network": {
-                      "type": "string",
-                      "enum": [
-                        "testnet"
-                      ]
-                    },
-                    "message": {
-                      "type": "string"
-                    },
-                    "recipient": {
-                      "type": "string",
-                      "format": "uri"
-                    },
-                    "nonce": {
-                      "type": "string"
-                    },
-                    "state": {
-                      "type": "string"
-                    },
-                    "expiresAt": {
-                      "type": "string",
-                      "format": "date-time"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "summary": "Create a one-time NEP-413 login challenge",
-        "tags": [
-          "authentication"
-        ]
-      }
-    },
-    "/v1/auth/near/verify": {
-      "post": {
-        "operationId": "Auth.verifyNear",
+        "operationId": "Auth.privy",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -198,31 +137,14 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "challengeId",
-                  "accountId",
-                  "publicKey",
-                  "signature",
-                  "nonce",
-                  "state"
+                  "accessToken",
+                  "identityToken"
                 ],
                 "properties": {
-                  "challengeId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "accountId": {
+                  "accessToken": {
                     "type": "string"
                   },
-                  "publicKey": {
-                    "type": "string"
-                  },
-                  "signature": {
-                    "type": "string"
-                  },
-                  "nonce": {
-                    "type": "string"
-                  },
-                  "state": {
+                  "identityToken": {
                     "type": "string"
                   }
                 }
@@ -256,10 +178,16 @@
             }
           },
           "401": {
-            "description": "Invalid, expired, or used proof"
+            "description": "Invalid or expired Privy token"
+          },
+          "409": {
+            "description": "Email or wallet already belongs to another Coffer user"
+          },
+          "503": {
+            "description": "Privy login is not configured"
           }
         },
-        "summary": "Verify NEP-413 proof and create a session",
+        "summary": "Exchange verified Privy tokens for a Coffer session",
         "tags": [
           "authentication"
         ]
@@ -281,6 +209,7 @@
                     "sessionId",
                     "userId",
                     "expiresAt",
+                    "email",
                     "wallets",
                     "memberships"
                   ],
@@ -294,6 +223,13 @@
                     "expiresAt": {
                       "type": "string",
                       "format": "date-time"
+                    },
+                    "email": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "email"
                     },
                     "wallets": {
                       "type": "array",
@@ -534,13 +470,15 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "targetNearAccountId",
+                  "targetEmail",
                   "role"
                 ],
                 "additionalProperties": false,
                 "properties": {
-                  "targetNearAccountId": {
-                    "type": "string"
+                  "targetEmail": {
+                    "type": "string",
+                    "format": "email",
+                    "maxLength": 254
                   },
                   "role": {
                     "type": "string",
@@ -569,8 +507,7 @@
                   "required": [
                     "inviteId",
                     "token",
-                    "network",
-                    "targetNearAccountId",
+                    "targetEmail",
                     "role",
                     "expiresAt"
                   ],
@@ -584,11 +521,9 @@
                       "minLength": 43,
                       "maxLength": 43
                     },
-                    "network": {
-                      "type": "string"
-                    },
-                    "targetNearAccountId": {
-                      "type": "string"
+                    "targetEmail": {
+                      "type": "string",
+                      "format": "email"
                     },
                     "role": {
                       "type": "string",

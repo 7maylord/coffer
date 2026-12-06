@@ -42,11 +42,12 @@ const createOrganizationSchema = z
   .strict();
 const inviteSchema = z
   .object({
-    targetNearAccountId: z
+    targetEmail: z
       .string()
-      .min(2)
-      .max(64)
-      .regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/),
+      .trim()
+      .max(254)
+      .email()
+      .transform((email) => email.toLowerCase()),
     role: z.enum(inviteRoles),
   })
   .strict();
@@ -119,19 +120,11 @@ const memberSchema: SchemaObject = {
 const inviteResponseSchema: SchemaObject = {
   type: 'object',
   additionalProperties: false,
-  required: [
-    'inviteId',
-    'token',
-    'network',
-    'targetNearAccountId',
-    'role',
-    'expiresAt',
-  ],
+  required: ['inviteId', 'token', 'targetEmail', 'role', 'expiresAt'],
   properties: {
     inviteId: { type: 'string', format: 'uuid' },
     token: { type: 'string', minLength: 43, maxLength: 43 },
-    network: { type: 'string' },
-    targetNearAccountId: { type: 'string' },
+    targetEmail: { type: 'string', format: 'email' },
     role: { type: 'string', enum: [...inviteRoles] },
     expiresAt: { type: 'string', format: 'date-time' },
   },
@@ -216,10 +209,10 @@ export class OrganizationController {
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['targetNearAccountId', 'role'],
+      required: ['targetEmail', 'role'],
       additionalProperties: false,
       properties: {
-        targetNearAccountId: { type: 'string' },
+        targetEmail: { type: 'string', format: 'email', maxLength: 254 },
         role: { type: 'string', enum: [...inviteRoles] },
       },
     },

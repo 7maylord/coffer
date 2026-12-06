@@ -10,9 +10,12 @@ describe('durable authentication invariants', () => {
   const environment = parseEnvironment();
   const prisma = new PrismaClient({ datasourceUrl: environment.DATABASE_URL });
   const store = new PrismaAuthStore(environment);
-  const challengeId = randomUUID();
-  const accountId = `auth-${challengeId.slice(0, 8)}.testnet`;
-  const organizationSlug = `auth-${challengeId.slice(0, 8)}`;
+  const suffix = randomUUID().slice(0, 8);
+  const privyDid = `did:privy:auth-${suffix}`;
+  const email = `auth-${suffix}@example.com`;
+  const walletA = `0x${suffix.padEnd(40, 'a')}`;
+  const walletB = `0x${suffix.padEnd(40, 'b')}`;
+  const organizationSlug = `auth-${suffix}`;
   let userId: string | undefined;
   let organizationId: string | undefined;
 
@@ -26,7 +29,7 @@ describe('durable authentication invariants', () => {
       });
       await prisma.organization.deleteMany({ where: { id: organizationId } });
     }
-    await prisma.authChallenge.deleteMany({ where: { id: challengeId } });
+    await prisma.user.deleteMany({ where: { privyDid: `${privyDid}-other` } });
     if (userId) await prisma.user.deleteMany({ where: { id: userId } });
     await store.onModuleDestroy();
     await prisma.$disconnect();
@@ -34,39 +37,17 @@ describe('durable authentication invariants', () => {
 
   it('T-ID-04 atomically filters revoked membership from an active session', async () => {
     const now = new Date('2026-10-29T13:00:00.000Z');
-    const expiresAt = new Date('2026-10-29T13:05:00.000Z');
-    const nonceHash = hash('nonce');
-    const stateHash = hash('state');
-    await store.createChallenge({
-      id: challengeId,
-      network: 'testnet',
-      recipient: 'http://localhost:3000',
-      message: 'Sign in to Coffer',
-      nonceHash,
-      stateHash,
-      expiresAt,
-      consumedAt: null,
-    });
-
     const consumeInput = {
-      challengeId,
-      network: 'testnet',
-      nonceHash,
-      stateHash,
-      accountId,
-      publicKey: 'ed25519:11111111111111111111111111111111',
-      sessionTokenHash: hash('session'),
-      csrfTokenHash: hash('csrf'),
+      privyDid,
+      email,
+      wallets: [walletA, walletB],
+      sessionTokenHash: hash(`session-${suffix}`),
+      csrfTokenHash: hash(`csrf-${suffix}`),
       now,
       sessionExpiresAt: new Date('2026-10-29T21:00:00.000Z'),
     };
-    const created = await store.consumeChallengeAndCreateSession(consumeInput);
-    expect(created).not.toBeNull();
-    userId = created?.userId;
-
-    await expect(
-      store.consumeChallengeAndCreateSession(consumeInput),
-    ).resolves.toBeNull();
+    const created = await store.createPrivySession(consumeInput);
+    userId = created.userId;
 
     const organization = await prisma.organization.create({
       data: { slug: organizationSlug, name: 'Auth Integration' },
@@ -86,6 +67,7 @@ describe('durable authentication invariants', () => {
       ),
     ).resolves.toMatchObject({
       userId,
+      email,
       memberships: [{ organizationId, role: 'OWNER' }],
     });
 
@@ -121,5 +103,48 @@ describe('durable authentication invariants', () => {
         new Date('2026-10-29T13:04:00.000Z'),
       ),
     ).resolves.toBeNull();
+  });
+
+  it('T-ID-01 reuses the user per Privy id and lists only currently linked wallets', async () => {
+    const now = new Date('2026-10-29T14:00:00.000Z');
+    const second = await store.createPrivySession({
+      privyDid,
+      email,
+      wallets: [walletB],
+      sessionTokenHash: hash(`session2-${suffix}`),
+      csrfTokenHash: hash(`csrf2-${suffix}`),
+      now,
+      sessionExpiresAt: new Date('2026-10-29T22:00:00.000Z'),
+    });
+    expect(second.userId).toBe(userId);
+    // walletA was unlinked in Privy, so it must stop counting for this user.
+    const principal = await store.findActiveSession(
+      hash(`session2-${suffix}`),
+      now,
+    );
+    expect(principal?.wallets).toEqual([
+      { network: 'eip155', accountId: walletB },
+    ]);
+  });
+
+  it('refuses a different Privy user claiming an email or wallet this user holds', async () => {
+    const now = new Date('2026-10-29T15:00:00.000Z');
+    const attempt = (claims: { email: string | null; wallets: string[] }) =>
+      store.createPrivySession({
+        privyDid: `${privyDid}-other`,
+        ...claims,
+        sessionTokenHash: hash(`other-${randomUUID()}`),
+        csrfTokenHash: hash(`other-${randomUUID()}`),
+        now,
+        sessionExpiresAt: new Date('2026-10-29T23:00:00.000Z'),
+      });
+    await expect(attempt({ email, wallets: [] })).rejects.toThrow();
+    await expect(
+      attempt({ email: null, wallets: [walletB] }),
+    ).rejects.toThrow();
+    // Rolled back: no session or user was left behind for the intruder.
+    await expect(
+      prisma.user.count({ where: { privyDid: `${privyDid}-other` } }),
+    ).resolves.toBe(0);
   });
 });

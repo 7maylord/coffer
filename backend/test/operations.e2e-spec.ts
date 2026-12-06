@@ -5,11 +5,7 @@ import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
-import {
-  AUTH_STORE,
-  NEP413_VERIFIER,
-  type AuthStore,
-} from '../src/auth/auth.types.js';
+import { AUTH_STORE, type AuthStore } from '../src/auth/auth.types.js';
 import { parseEnvironment } from '../src/config/env.js';
 import { HealthDependencies } from '../src/health/health.service.js';
 
@@ -26,12 +22,8 @@ class OperationsAuthStore implements AuthStore {
     private readonly csrfHash: string,
   ) {}
 
-  async createChallenge() {}
-  async findChallenge() {
-    return null;
-  }
-  async consumeChallengeAndCreateSession() {
-    return null;
+  async createPrivySession(): Promise<never> {
+    throw new Error('unused');
   }
   async findActiveSession(tokenHash: string, now: Date) {
     if (tokenHash !== this.sessionHash) return null;
@@ -39,6 +31,7 @@ class OperationsAuthStore implements AuthStore {
       sessionId: 'operations-e2e-session',
       userId: this.userId,
       expiresAt: new Date(now.getTime() + 60_000),
+      email: null,
       wallets: [],
       memberships: [{ organizationId: this.organizationId, role: this.role }],
     };
@@ -130,8 +123,6 @@ describe('B-10 audit and operator API (e2e)', () => {
       .useValue({ postgres: vi.fn(), redis: vi.fn() })
       .overrideProvider(AUTH_STORE)
       .useValue(auth)
-      .overrideProvider(NEP413_VERIFIER)
-      .useValue({ verify: vi.fn() })
       .compile();
     app = fixture.createNestApplication();
     await app.init();

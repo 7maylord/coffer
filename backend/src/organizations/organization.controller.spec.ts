@@ -27,6 +27,7 @@ describe('OrganizationController', () => {
     sessionId: 'session_1',
     userId: 'owner_1',
     expiresAt: new Date(),
+    email: null,
     wallets: [{ network: 'testnet', accountId: 'owner.testnet' }],
     memberships: [{ organizationId: 'org_1', role: 'OWNER' }],
   };
@@ -57,12 +58,13 @@ describe('OrganizationController', () => {
     invite.mockResolvedValueOnce({ inviteId: 'invite_1' });
     await expect(
       controller.invite(request, 'org_1', {
-        targetNearAccountId: 'alice.testnet',
+        targetEmail: ' Alice@Example.com ',
         role: 'viewer',
       }),
     ).resolves.toEqual({ inviteId: 'invite_1' });
+    // Stored lowercase so it matches Privy's verified email at acceptance.
     expect(invite).toHaveBeenCalledWith(principal, 'org_1', {
-      targetNearAccountId: 'alice.testnet',
+      targetEmail: 'alice@example.com',
       role: 'viewer',
     });
 
@@ -74,8 +76,14 @@ describe('OrganizationController', () => {
 
     expect(() =>
       controller.invite(request, 'org_1', {
-        targetNearAccountId: 'alice.testnet',
+        targetEmail: 'alice@example.com',
         role: 'owner',
+      }),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      controller.invite(request, 'org_1', {
+        targetEmail: 'alice.testnet',
+        role: 'viewer',
       }),
     ).toThrow(BadRequestException);
     expect(() => controller.accept(request, { token: 'short' })).toThrow(

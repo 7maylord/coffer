@@ -112,6 +112,9 @@ const envSchema = z
         .regex(/^0x[0-9a-fA-F]{64}$/)
         .optional(),
     ),
+    PRIVY_APP_ID: optionalSecret,
+    // Public ES256 key (PEM, \n-escaped allowed) from Privy dashboard → App settings.
+    PRIVY_VERIFICATION_KEY: optionalSecret,
     NEAR_NETWORK: z.literal('testnet').default('testnet'),
     NEAR_RPC_URL: serviceUrl(['https:']).default(
       'https://test.rpc.fastnear.com',

@@ -164,6 +164,7 @@ describe('policy and proposal transaction invariants', () => {
       sessionId: 'session-a',
       userId: approverAId,
       expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+      email: null,
       wallets: [
         { network: 'testnet', accountId: `approver-a-${suffix}.testnet` },
         { network: 'testnet', accountId: `approver-a-alt-${suffix}.testnet` },
@@ -197,6 +198,7 @@ describe('policy and proposal transaction invariants', () => {
           sessionId: 'session-b',
           userId: approverBId,
           expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+          email: null,
           wallets: [
             { network: 'testnet', accountId: `approver-b-${suffix}.testnet` },
           ],
@@ -430,6 +432,7 @@ describe('policy and proposal transaction invariants', () => {
       sessionId: `session-${userId}`,
       userId,
       expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+      email: null,
       wallets: [{ network: 'testnet', accountId }],
       memberships: [{ organizationId, role: 'APPROVER' as const }],
     };

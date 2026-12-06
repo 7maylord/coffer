@@ -5,11 +5,7 @@ import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
-import {
-  AUTH_STORE,
-  NEP413_VERIFIER,
-  type AuthStore,
-} from '../src/auth/auth.types.js';
+import { AUTH_STORE, type AuthStore } from '../src/auth/auth.types.js';
 import { parseEnvironment } from '../src/config/env.js';
 import { HealthDependencies } from '../src/health/health.service.js';
 
@@ -27,12 +23,8 @@ class InvoiceE2eAuthStore implements AuthStore {
     private readonly csrfHash: string,
   ) {}
 
-  async createChallenge() {}
-  async findChallenge() {
-    return null;
-  }
-  async consumeChallengeAndCreateSession() {
-    return null;
+  async createPrivySession(): Promise<never> {
+    throw new Error('unused');
   }
   async findActiveSession(tokenHash: string, now: Date) {
     if (tokenHash !== this.sessionHash) return null;
@@ -40,6 +32,7 @@ class InvoiceE2eAuthStore implements AuthStore {
       sessionId: 'invoice-e2e-session',
       userId: this.userId,
       expiresAt: new Date(now.getTime() + 60_000),
+      email: null,
       wallets: [{ network: 'testnet', accountId: 'finance.testnet' }],
       memberships: [{ organizationId: this.organizationId, role: this.role }],
     };
@@ -95,8 +88,6 @@ describe('J-01 invoice API (e2e)', () => {
       .useValue({ postgres: vi.fn(), redis: vi.fn() })
       .overrideProvider(AUTH_STORE)
       .useValue(authStore)
-      .overrideProvider(NEP413_VERIFIER)
-      .useValue({ verify: vi.fn() })
       .compile();
     app = fixture.createNestApplication();
     await app.init();

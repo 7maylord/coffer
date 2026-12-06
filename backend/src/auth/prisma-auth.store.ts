@@ -1,12 +1,15 @@
 import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
-import type {
-  AuthStore,
-  ConsumeChallengeInput,
-  SessionPrincipal,
-  StoredAuthChallenge,
+import {
+  EVM_NETWORK,
+  type AuthStore,
+  type CreatePrivySessionInput,
+  type SessionPrincipal,
 } from './auth.types.js';
+
+export class EmailInUse extends Error {}
+export class WalletInUse extends Error {}
 
 @Injectable()
 export class PrismaAuthStore implements AuthStore, OnModuleDestroy {
@@ -20,62 +23,63 @@ export class PrismaAuthStore implements AuthStore, OnModuleDestroy {
     });
   }
 
-  async createChallenge(challenge: StoredAuthChallenge): Promise<void> {
-    await this.prisma.authChallenge.create({ data: challenge });
-  }
-
-  findChallenge(id: string): Promise<StoredAuthChallenge | null> {
-    return this.prisma.authChallenge.findUnique({ where: { id } });
-  }
-
-  consumeChallengeAndCreateSession(
-    input: ConsumeChallengeInput,
-  ): Promise<{ sessionId: string; userId: string } | null> {
+  createPrivySession(
+    input: CreatePrivySessionInput,
+  ): Promise<{ sessionId: string; userId: string }> {
     return this.prisma.$transaction(
       async (transaction) => {
-        const consumed = await transaction.authChallenge.updateMany({
-          where: {
-            id: input.challengeId,
-            network: input.network,
-            nonceHash: input.nonceHash,
-            stateHash: input.stateHash,
-            consumedAt: null,
-            expiresAt: { gt: input.now },
-          },
-          data: { consumedAt: input.now },
+        if (input.email) {
+          const holder = await transaction.user.findUnique({
+            where: { email: input.email },
+            select: { privyDid: true },
+          });
+          if (holder && holder.privyDid !== input.privyDid) {
+            throw new EmailInUse();
+          }
+        }
+        const displayName = input.email ?? input.wallets[0] ?? 'Coffer user';
+        const user = await transaction.user.upsert({
+          where: { privyDid: input.privyDid },
+          update: { email: input.email },
+          create: { privyDid: input.privyDid, email: input.email, displayName },
+          select: { id: true },
         });
-        if (consumed.count !== 1) return null;
-
-        const wallet = await transaction.walletAccount.upsert({
+        // The session lists exactly the wallets Privy says are linked now.
+        await transaction.walletAccount.deleteMany({
           where: {
-            network_accountId: {
-              network: input.network,
-              accountId: input.accountId,
+            userId: user.id,
+            network: EVM_NETWORK,
+            accountId: { notIn: input.wallets },
+          },
+        });
+        for (const accountId of input.wallets) {
+          const owned = await transaction.walletAccount.upsert({
+            where: {
+              network_accountId: { network: EVM_NETWORK, accountId },
             },
-          },
-          update: {
-            lastPublicKey: input.publicKey,
-            verifiedAt: input.now,
-          },
-          create: {
-            network: input.network,
-            accountId: input.accountId,
-            lastPublicKey: input.publicKey,
-            verifiedAt: input.now,
-            user: { create: { displayName: input.accountId } },
-          },
-          select: { userId: true },
-        });
+            update: { verifiedAt: input.now },
+            create: {
+              network: EVM_NETWORK,
+              accountId,
+              verifiedAt: input.now,
+              userId: user.id,
+            },
+            select: { userId: true },
+          });
+          // A wallet still recorded for another user stays theirs until they
+          // sign in again without it; this user just doesn't get it.
+          if (owned.userId !== user.id) throw new WalletInUse();
+        }
         const session = await transaction.authSession.create({
           data: {
-            userId: wallet.userId,
+            userId: user.id,
             tokenHash: input.sessionTokenHash,
             csrfTokenHash: input.csrfTokenHash,
             expiresAt: input.sessionExpiresAt,
           },
           select: { id: true },
         });
-        return { sessionId: session.id, userId: wallet.userId };
+        return { sessionId: session.id, userId: user.id };
       },
       { isolationLevel: 'Serializable' },
     );
@@ -105,6 +109,7 @@ export class PrismaAuthStore implements AuthStore, OnModuleDestroy {
       sessionId: session.id,
       userId: session.userId,
       expiresAt: session.expiresAt,
+      email: session.user.email,
       wallets: session.user.walletAccounts.map(({ network, accountId }) => ({
         network,
         accountId,

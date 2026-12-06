@@ -96,11 +96,9 @@ export class PrismaOrganizationStore
           invite.acceptedAt ||
           invite.revokedAt ||
           invite.expiresAt.getTime() <= input.now.getTime() ||
-          !input.wallets.some(
-            (wallet) =>
-              wallet.network === invite.network &&
-              wallet.accountId === invite.targetNearAccountId,
-          )
+          // Only the Privy-verified email recorded at login can accept.
+          !input.email ||
+          input.email !== invite.targetEmail
         ) {
           return null;
         }

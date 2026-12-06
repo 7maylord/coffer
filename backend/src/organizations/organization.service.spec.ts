@@ -1,5 +1,4 @@
 import { MembershipRole } from '@prisma/client';
-import { parseEnvironment } from '../config/env.js';
 import type { SessionPrincipal } from '../auth/auth.types.js';
 import { OrganizationService } from './organization.service.js';
 import type { OrganizationStore } from './organization.types.js';
@@ -9,7 +8,8 @@ describe('OrganizationService', () => {
     sessionId: 'session_1',
     userId: 'owner_1',
     expiresAt: new Date('2026-10-31T00:00:00.000Z'),
-    wallets: [{ network: 'testnet', accountId: 'owner.testnet' }],
+    email: 'owner@example.com',
+    wallets: [{ network: 'eip155', accountId: `0x${'b'.repeat(40)}` }],
     memberships: [{ organizationId: 'org_1', role: 'OWNER' }],
   };
   const createOrganization = vi.fn();
@@ -26,7 +26,7 @@ describe('OrganizationService', () => {
     listMembers,
     revokeMember,
   } as unknown as OrganizationStore;
-  const service = new OrganizationService(store, parseEnvironment({}));
+  const service = new OrganizationService(store);
 
   beforeEach(() => vi.clearAllMocks());
 
@@ -73,18 +73,17 @@ describe('OrganizationService', () => {
     ).rejects.toThrow('Organization slug exists');
   });
 
-  it('returns an account-targeted token once while storing only its hash', async () => {
+  it('returns an email-targeted token once while storing only its hash', async () => {
     createInvite.mockResolvedValueOnce({ id: 'invite_1' });
     const result = await service.invite(
       principal,
       'org_1',
-      { targetNearAccountId: 'alice.testnet', role: 'approver' },
+      { targetEmail: 'alice@example.com', role: 'approver' },
       new Date('2026-10-30T00:00:00.000Z'),
     );
     expect(result).toMatchObject({
       inviteId: 'invite_1',
-      network: 'testnet',
-      targetNearAccountId: 'alice.testnet',
+      targetEmail: 'alice@example.com',
       role: 'approver',
       expiresAt: '2026-10-31T00:00:00.000Z',
     });
@@ -98,7 +97,7 @@ describe('OrganizationService', () => {
     expect(JSON.stringify(createInvite.mock.calls)).not.toContain(result.token);
   });
 
-  it('accepts only through verified session wallets and maps member roles', async () => {
+  it('accepts only with the session verified email and maps member roles', async () => {
     acceptInvite.mockResolvedValueOnce({
       organizationId: 'org_1',
       role: MembershipRole.VIEWER,
@@ -110,7 +109,7 @@ describe('OrganizationService', () => {
     expect(acceptInvite).toHaveBeenCalledWith(
       expect.objectContaining({
         userId: 'owner_1',
-        wallets: principal.wallets,
+        email: 'owner@example.com',
         tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
       }),
     );
@@ -132,7 +131,7 @@ describe('OrganizationService', () => {
     createInvite.mockResolvedValueOnce(null);
     await expect(
       service.invite(principal, 'org_missing', {
-        targetNearAccountId: 'alice.testnet',
+        targetEmail: 'alice@example.com',
         role: 'viewer',
       }),
     ).rejects.toThrow('Not Found');

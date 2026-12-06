@@ -6,11 +6,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import { APP_ENVIRONMENT, parseEnvironment } from '../src/config/env.js';
-import {
-  AUTH_STORE,
-  NEP413_VERIFIER,
-  type AuthStore,
-} from '../src/auth/auth.types.js';
+import { AUTH_STORE, type AuthStore } from '../src/auth/auth.types.js';
 import { HealthDependencies } from '../src/health/health.service.js';
 
 process.env.DATABASE_URL ??=
@@ -24,12 +20,8 @@ class PayrollE2eAuthStore implements AuthStore {
       { userId: string; organizationId: string; role: string; csrfHash: string }
     >,
   ) {}
-  async createChallenge() {}
-  async findChallenge() {
-    return null;
-  }
-  async consumeChallengeAndCreateSession() {
-    return null;
+  async createPrivySession(): Promise<never> {
+    throw new Error('unused');
   }
   async findActiveSession(tokenHash: string, now: Date) {
     const session = this.sessions.get(tokenHash);
@@ -38,6 +30,7 @@ class PayrollE2eAuthStore implements AuthStore {
       sessionId: `payroll-${session.userId}`,
       userId: session.userId,
       expiresAt: new Date(now.getTime() + 60_000),
+      email: null,
       wallets: [],
       memberships: [
         { organizationId: session.organizationId, role: session.role },
@@ -127,8 +120,6 @@ describe('J-05 private payroll API (e2e)', () => {
       .useValue({ postgres: vi.fn(), redis: vi.fn() })
       .overrideProvider(AUTH_STORE)
       .useValue(new PayrollE2eAuthStore(sessions))
-      .overrideProvider(NEP413_VERIFIER)
-      .useValue({ verify: vi.fn() })
       .compile();
     app = fixture.createNestApplication();
     await app.init();

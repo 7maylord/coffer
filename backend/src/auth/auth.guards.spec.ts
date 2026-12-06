@@ -47,6 +47,7 @@ describe('authentication and organization guards', () => {
       sessionId: 'session_1',
       userId: 'user_1',
       expiresAt: new Date(),
+      email: null,
       wallets: [],
       memberships: [],
     };
@@ -117,6 +118,7 @@ describe('authentication and organization guards', () => {
       sessionId: 'session_1',
       userId: 'auditor_1',
       expiresAt: new Date(),
+      email: null,
       wallets: [],
       memberships: [{ organizationId: 'org_1', role: 'AUDITOR' }],
     };
@@ -147,6 +149,7 @@ describe('authentication and organization guards', () => {
       sessionId: 'session_1',
       userId: 'auditor_1',
       expiresAt: new Date(),
+      email: null,
       wallets: [],
       memberships: [{ organizationId: 'org_1', role: 'AUDITOR' }],
     };

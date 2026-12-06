@@ -10,11 +10,7 @@ import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from '../src/app.module.js';
 import { APP_ENVIRONMENT, parseEnvironment } from '../src/config/env.js';
-import {
-  AUTH_STORE,
-  NEP413_VERIFIER,
-  type AuthStore,
-} from '../src/auth/auth.types.js';
+import { AUTH_STORE, type AuthStore } from '../src/auth/auth.types.js';
 import { HealthDependencies } from '../src/health/health.service.js';
 import {
   MOCK_VENDOR_ID,
@@ -34,12 +30,8 @@ class AutomationE2eAuthStore implements AuthStore {
     private readonly walletAccountId: string,
   ) {}
 
-  async createChallenge() {}
-  async findChallenge() {
-    return null;
-  }
-  async consumeChallengeAndCreateSession() {
-    return null;
+  async createPrivySession(): Promise<never> {
+    throw new Error('unused');
   }
   async findActiveSession(tokenHash: string, now: Date) {
     if (tokenHash !== this.sessionHash) return null;
@@ -47,6 +39,7 @@ class AutomationE2eAuthStore implements AuthStore {
       sessionId: 'automation-e2e-session',
       userId: this.userId,
       expiresAt: new Date(now.getTime() + 60_000),
+      email: null,
       wallets: [{ network: 'testnet', accountId: this.walletAccountId }],
       memberships: [
         { organizationId: this.organizationId, role: 'OWNER' as const },
@@ -156,8 +149,6 @@ describe('J-02/J-03 automation API (e2e)', () => {
       .useValue({ postgres: vi.fn(), redis: vi.fn() })
       .overrideProvider(AUTH_STORE)
       .useValue(auth)
-      .overrideProvider(NEP413_VERIFIER)
-      .useValue({ verify: vi.fn() })
       .compile();
     app = fixture.createNestApplication();
     await app.init();

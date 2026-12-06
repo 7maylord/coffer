@@ -6,17 +6,15 @@ import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
 import { HealthDependencies } from '../src/health/health.service.js';
 import { safeLogger } from '../src/http/safe-logger.js';
+import { AUTH_STORE, type AuthStore } from '../src/auth/auth.types.js';
 import {
-  AUTH_STORE,
-  NEP413_VERIFIER,
-  type AuthStore,
-  type StoredAuthChallenge,
-} from '../src/auth/auth.types.js';
+  PrivyTokenRejected,
+  PrivyTokenVerifier,
+} from '../src/auth/privy-token.verifier.js';
 import { SETTLEMENT_OPERATIONS } from '../src/settlement/settlement.store.js';
 import { MockSettlementAdapter } from '../src/settlement/mock-settlement.adapter.js';
 
 class E2eAuthStore implements AuthStore {
-  challenge: StoredAuthChallenge | null = null;
   sessions = new Map<string, { csrf: string; revoked: boolean }>();
   role = 'OWNER';
 
@@ -27,19 +25,9 @@ class E2eAuthStore implements AuthStore {
     });
   }
 
-  async createChallenge(challenge: StoredAuthChallenge) {
-    this.challenge = challenge;
-  }
-
-  async findChallenge(id: string) {
-    return this.challenge?.id === id ? this.challenge : null;
-  }
-
-  async consumeChallengeAndCreateSession(
-    input: Parameters<AuthStore['consumeChallengeAndCreateSession']>[0],
+  async createPrivySession(
+    input: Parameters<AuthStore['createPrivySession']>[0],
   ) {
-    if (!this.challenge || this.challenge.consumedAt) return null;
-    this.challenge.consumedAt = input.now;
     this.sessions.set(input.sessionTokenHash, {
       csrf: input.csrfTokenHash,
       revoked: false,
@@ -54,6 +42,7 @@ class E2eAuthStore implements AuthStore {
       sessionId: 'session_1',
       userId: 'user_1',
       expiresAt: new Date(now.getTime() + 1000),
+      email: null,
       wallets: [{ network: 'testnet', accountId: 'alice.testnet' }],
       memberships: [{ organizationId: 'org_demo', role: this.role }],
     };
@@ -93,8 +82,17 @@ describe('AppController (e2e)', () => {
       .useValue(dependencies)
       .overrideProvider(AUTH_STORE)
       .useValue(authStore)
-      .overrideProvider(NEP413_VERIFIER)
-      .useValue({ verify: vi.fn().mockResolvedValue(undefined) })
+      .overrideProvider(PrivyTokenVerifier)
+      .useValue({
+        verify: (accessToken: string) =>
+          accessToken === 'a'.repeat(40)
+            ? Promise.resolve({
+                privyDid: 'did:privy:alice',
+                email: null,
+                wallets: [],
+              })
+            : Promise.reject(new PrivyTokenRejected()),
+      })
       .overrideProvider(SETTLEMENT_OPERATIONS)
       .useValue(new MockSettlementAdapter())
       .compile();
@@ -228,22 +226,14 @@ describe('AppController (e2e)', () => {
     expect(settled.body.settlementPostingCount).toBe(1);
   });
 
-  it('T-ID-01/T-ID-08 creates one session and revokes it with CSRF proof', async () => {
-    const challenge = await request(app.getHttpServer())
-      .post('/v1/auth/near/challenge')
-      .send({})
-      .expect(201);
-    const proof = {
-      challengeId: challenge.body.challengeId as string,
-      accountId: 'alice.testnet',
-      publicKey: 'ed25519:11111111111111111111111111111111',
-      signature: Buffer.alloc(64, 1).toString('base64'),
-      nonce: challenge.body.nonce as string,
-      state: challenge.body.state as string,
+  it('T-ID-01/T-ID-08 exchanges verified Privy tokens for one session and revokes it with CSRF proof', async () => {
+    const tokens = {
+      accessToken: 'a'.repeat(40),
+      identityToken: 'i'.repeat(40),
     };
     const verified = await request(app.getHttpServer())
-      .post('/v1/auth/near/verify')
-      .send(proof)
+      .post('/v1/auth/privy')
+      .send(tokens)
       .expect(201);
     const setCookies = verified.headers['set-cookie'] as unknown as string[];
     const cookieHeader = setCookies
@@ -253,8 +243,8 @@ describe('AppController (e2e)', () => {
     expect(csrfToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
     await request(app.getHttpServer())
-      .post('/v1/auth/near/verify')
-      .send(proof)
+      .post('/v1/auth/privy')
+      .send({ ...tokens, accessToken: 'forged'.repeat(8) })
       .expect(401);
     await request(app.getHttpServer())
       .get('/v1/auth/session')

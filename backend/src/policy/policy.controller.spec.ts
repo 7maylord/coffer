@@ -29,6 +29,7 @@ describe('PolicyController', () => {
     sessionId: 'session-id',
     userId: 'user-id',
     expiresAt: new Date(),
+    email: null,
     wallets: [{ network: 'testnet', accountId: 'user.testnet' }],
     memberships: [{ organizationId: 'org-id', role: 'OWNER' }],
   };

@@ -41,6 +41,7 @@ const principal: SessionPrincipal = {
   sessionId: 'session',
   userId: 'owner-user',
   expiresAt: new Date('2099-01-01'),
+  email: null,
   wallets: [{ network: 'testnet', accountId: 'owner.testnet' }],
   memberships: [{ organizationId, role: 'OWNER' }],
 };

@@ -555,6 +555,7 @@ describe('AutomationService agent commerce', () => {
       sessionId: 'session',
       userId: actorUserId,
       expiresAt: activeAgent.expiresAt,
+      email: null,
       wallets: [{ network: 'testnet', accountId: 'owner.testnet' }],
       memberships: [{ organizationId, role: 'OWNER' }],
     };

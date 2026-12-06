@@ -63,7 +63,7 @@ describe('organization tenancy invariants', () => {
     await prisma.$disconnect();
   });
 
-  it('creates an owner, accepts only the targeted wallet, and revokes immediately', async () => {
+  it('creates an owner, accepts only the invited verified email, and revokes immediately', async () => {
     const organization = await store.createOrganization({
       userId: ownerId!,
       slug: `tenant-${suffix}`,
@@ -89,8 +89,7 @@ describe('organization tenancy invariants', () => {
     const invite = await store.createInvite({
       organizationId,
       invitedByUserId: ownerId!,
-      network: 'testnet',
-      targetNearAccountId: `invitee-${suffix}.testnet`,
+      targetEmail: `invitee-${suffix}@example.com`,
       role: MembershipRole.FINANCE_ADMIN,
       tokenHash: `token-${suffix}`,
       expiresAt: new Date('2099-01-01T00:00:00.000Z'),
@@ -105,15 +104,17 @@ describe('organization tenancy invariants', () => {
     await expect(
       store.acceptInvite({
         ...baseAcceptance,
-        wallets: [{ network: 'testnet', accountId: 'attacker.testnet' }],
+        email: 'attacker@example.com',
       }),
+    ).resolves.toBeNull();
+    // A wallet-only login has no verified email and cannot accept.
+    await expect(
+      store.acceptInvite({ ...baseAcceptance, email: null }),
     ).resolves.toBeNull();
     await expect(
       store.acceptInvite({
         ...baseAcceptance,
-        wallets: [
-          { network: 'testnet', accountId: `invitee-${suffix}.testnet` },
-        ],
+        email: `invitee-${suffix}@example.com`,
       }),
     ).resolves.toEqual({
       organizationId,
@@ -122,9 +123,7 @@ describe('organization tenancy invariants', () => {
     await expect(
       store.acceptInvite({
         ...baseAcceptance,
-        wallets: [
-          { network: 'testnet', accountId: `invitee-${suffix}.testnet` },
-        ],
+        email: `invitee-${suffix}@example.com`,
       }),
     ).resolves.toBeNull();
 

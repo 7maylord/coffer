@@ -6,7 +6,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { MembershipRole } from '@prisma/client';
-import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
 import type { SessionPrincipal } from '../auth/auth.types.js';
 import {
   ORGANIZATION_STORE,
@@ -40,7 +39,6 @@ const databaseRole: Readonly<Record<InviteRole, MembershipRole>> = {
 export class OrganizationService {
   constructor(
     @Inject(ORGANIZATION_STORE) private readonly store: OrganizationStore,
-    @Inject(APP_ENVIRONMENT) private readonly environment: AppEnvironment,
   ) {}
 
   async create(userId: string, input: { slug: string; name: string }) {
@@ -64,7 +62,7 @@ export class OrganizationService {
   async invite(
     principal: SessionPrincipal,
     organizationId: string,
-    input: { targetNearAccountId: string; role: InviteRole },
+    input: { targetEmail: string; role: InviteRole },
     now = new Date(),
   ) {
     const token = randomBytes(32).toString('base64url');
@@ -72,8 +70,7 @@ export class OrganizationService {
     const created = await this.store.createInvite({
       organizationId,
       invitedByUserId: principal.userId,
-      network: this.environment.NEAR_NETWORK,
-      targetNearAccountId: input.targetNearAccountId,
+      targetEmail: input.targetEmail,
       role: databaseRole[input.role],
       tokenHash: digest(token),
       expiresAt,
@@ -82,8 +79,7 @@ export class OrganizationService {
     return {
       inviteId: created.id,
       token,
-      network: this.environment.NEAR_NETWORK,
-      targetNearAccountId: input.targetNearAccountId,
+      targetEmail: input.targetEmail,
       role: input.role,
       expiresAt: expiresAt.toISOString(),
     };
@@ -93,7 +89,7 @@ export class OrganizationService {
     const accepted = await this.store.acceptInvite({
       tokenHash: digest(token),
       userId: principal.userId,
-      wallets: principal.wallets,
+      email: principal.email,
       now,
     });
     if (!accepted) throw new NotFoundException();

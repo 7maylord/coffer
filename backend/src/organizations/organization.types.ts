@@ -21,8 +21,7 @@ export interface OrganizationStore {
   createInvite(input: {
     organizationId: string;
     invitedByUserId: string;
-    network: string;
-    targetNearAccountId: string;
+    targetEmail: string;
     role: MembershipRole;
     tokenHash: string;
     expiresAt: Date;
@@ -30,7 +29,7 @@ export interface OrganizationStore {
   acceptInvite(input: {
     tokenHash: string;
     userId: string;
-    wallets: Array<{ network: string; accountId: string }>;
+    email: string | null;
     now: Date;
   }): Promise<{ organizationId: string; role: MembershipRole } | null>;
   listMembers(organizationId: string): Promise<
