@@ -11,33 +11,24 @@ import {
   type PropsWithChildren,
 } from "react";
 import {
-  NearConnector,
-  type AccountWithSignedMessage,
-  type EventMap,
-  type WalletManifest,
-} from "@hot-labs/near-connect";
-import {
+  getAccessToken,
+  getIdentityToken,
   PrivyProvider,
   useLogin,
   useLogout,
   usePrivy,
-  type User,
+  useWallets,
+  type ConnectedWallet,
+  type EIP1193Provider,
 } from "@privy-io/react-auth";
-import { useCreateWallet } from "@privy-io/react-auth/extended-chains";
+import { celo, celoSepolia } from "viem/chains";
 import {
   ApiError,
   cofferApi,
   type CreateOrganizationInput,
-  type IntentsDepositTransaction,
   type Organization,
-  type PublicInvoice,
-  type PublicNearPayment,
-  type PayrollPayoutTransaction,
   type SessionPrincipal,
 } from "@/lib/coffer-api";
-import { intentsDepositWalletRequest } from "@/lib/intents-wallet";
-import { payrollPayoutWalletRequest } from "@/lib/payroll-wallet";
-import { invoicePaymentWalletRequest } from "@/lib/invoice-wallet";
 
 type AuthStatus =
   | "loading"
@@ -49,10 +40,9 @@ type AuthStatus =
 type PrivyAdapter = {
   authenticated: boolean;
   ready: boolean;
-  user: User | null;
   login: () => void;
   logout: () => Promise<void>;
-  createNearWallet: () => Promise<void>;
+  wallets: ConnectedWallet[];
 };
 
 type AuthContextValue = {
@@ -62,28 +52,17 @@ type AuthContextValue = {
   currentOrganization: Organization | null;
   error: string;
   privyConfigured: boolean;
-  privyAuthenticated: boolean;
   selectOrganization: (id: string) => void;
-  signInWithWallet: () => Promise<void>;
-  signInWithPrivy: () => Promise<void>;
+  signInWithPrivy: () => void;
   createOrganization: (input: CreateOrganizationInput) => Promise<void>;
   acceptInvitation: (token: string) => Promise<void>;
-  signIntentsDeposit: (
-    transaction: IntentsDepositTransaction,
-  ) => Promise<string>;
-  signPayrollPayout: (transaction: PayrollPayoutTransaction) => Promise<string>;
-  signInvoicePayment: (
-    invoice: PublicInvoice,
-    prepared: PublicNearPayment,
-  ) => Promise<string>;
+  /** EIP-1193 provider of the signed-in user's own Privy-linked wallet. */
+  sessionWallet: () => Promise<EIP1193Provider>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-const PRIVY_WALLET_ID = "coffer-privy";
-const EXECUTOR_URL =
-  "https://raw.githubusercontent.com/beneviolabs/privy-near-connect/3d56b782669d242a1ea432921e291abc26b4ebc7/executor.js";
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -93,53 +72,12 @@ function errorMessage(error: unknown): string {
       return "The API returned data Coffer could not verify.";
     if (error.code === "FORBIDDEN")
       return "Your account is not allowed to perform that action.";
+    if (error.code === "CONFLICT")
+      return "That email or wallet already belongs to another Coffer account.";
     if (error.code === "UNAUTHORIZED")
-      return "Your session or wallet proof is no longer valid. Please sign in again.";
+      return "Your sign-in is no longer valid. Please sign in again.";
   }
   return "Coffer could not verify your session. Check that the API is running, then try again.";
-}
-
-function decodeNonce(value: string): Uint8Array {
-  const bytes = Uint8Array.from(atob(value), (character) =>
-    character.charCodeAt(0),
-  );
-  if (bytes.length !== 32) throw new Error("Invalid challenge nonce");
-  return bytes;
-}
-
-function privyManifest(origin: string): WalletManifest {
-  return {
-    id: PRIVY_WALLET_ID,
-    name: "Coffer with Privy",
-    icon: `${origin}/favicon.ico`,
-    description: "A Privy embedded NEAR wallet for Coffer",
-    website: origin,
-    version: "1.0.0",
-    executor: EXECUTOR_URL,
-    type: "sandbox",
-    platform: ["web"],
-    permissions: {
-      storage: true,
-      allowsOpen: [origin],
-      // Privy's executor reads this extension to enable its secure popup flow.
-      ...({ isPrivyConnect: true } as Record<string, boolean>),
-    },
-    features: {
-      signMessage: true,
-      signTransaction: false,
-      signAndSendTransaction: true,
-      signAndSendTransactions: true,
-      signInWithoutAddKey: true,
-      signInAndSignMessage: true,
-      signInWithFunctionCallKey: false,
-      signDelegateActions: false,
-      mainnet: false,
-      testnet: true,
-    },
-    ...({
-      metadata: { signPageURL: `${origin}/sign`, debug: false },
-    } as Record<string, unknown>),
-  };
 }
 
 function AuthProviderInner({
@@ -152,27 +90,8 @@ function AuthProviderInner({
   const [currentOrganization, setCurrentOrganization] =
     useState<Organization | null>(null);
   const [error, setError] = useState("");
-  const connectorRef = useRef<NearConnector | null>(null);
-
-  const connector = useCallback(async () => {
-    if (!connectorRef.current) {
-      connectorRef.current = new NearConnector({
-        network: "testnet",
-        features: {
-          signInAndSignMessage: true,
-          signMessage: true,
-          signAndSendTransaction: true,
-          testnet: true,
-        },
-      });
-      await connectorRef.current.whenManifestLoaded;
-      if (privy)
-        await connectorRef.current.registerWallet(
-          privyManifest(location.origin),
-        );
-    }
-    return connectorRef.current;
-  }, [privy]);
+  // One automatic exchange per Privy login; a failure waits for a click.
+  const exchangeTried = useRef(false);
 
   const applyAuthenticatedState = useCallback(
     (nextSession: SessionPrincipal, nextOrganizations: Organization[]) => {
@@ -231,80 +150,42 @@ function AuthProviderInner({
     };
   }, [refresh, status]);
 
-  const completeWalletSignIn = useCallback(
-    async (walletId?: string) => {
-      setStatus("authenticating");
-      setError("");
-      try {
-        const challenge = await cofferApi.createChallenge();
-        const nearConnector = await connector();
-        let timeout: ReturnType<typeof setTimeout> | undefined;
-        let handler:
-          | ((payload: EventMap["wallet:signInAndSignMessage"]) => void)
-          | undefined;
-        const signed = new Promise<AccountWithSignedMessage>(
-          (resolve, reject) => {
-            handler = (payload) => {
-              const account = payload.accounts[0];
-              if (!payload.success || !account) {
-                reject(new Error("Wallet did not return a signed account"));
-                return;
-              }
-              resolve(account);
-            };
-            nearConnector.on("wallet:signInAndSignMessage", handler);
-            timeout = setTimeout(
-              () => reject(new Error("Wallet signing timed out")),
-              120_000,
-            );
-          },
-        );
-        try {
-          await nearConnector.connect({
-            walletId,
-            signMessageParams: {
-              message: challenge.message,
-              recipient: challenge.recipient,
-              nonce: decodeNonce(challenge.nonce),
-            },
-          });
-          const account = await signed;
-          await cofferApi.verifyNear({
-            challengeId: challenge.challengeId,
-            accountId: account.accountId,
-            publicKey: account.signedMessage.publicKey,
-            signature: account.signedMessage.signature,
-            nonce: challenge.nonce,
-            state: challenge.state,
-          });
-          await refresh();
-        } finally {
-          if (timeout) clearTimeout(timeout);
-          if (handler)
-            nearConnector.off("wallet:signInAndSignMessage", handler);
-        }
-      } catch (caught) {
-        setStatus("anonymous");
-        setError(errorMessage(caught));
-      }
-    },
-    [connector, refresh],
-  );
-
-  const signInWithPrivy = useCallback(async () => {
-    if (!privy || !privy.ready) return;
-    if (!privy.authenticated) {
-      privy.login();
-      return;
-    }
+  const exchangePrivyTokens = useCallback(async () => {
+    setStatus("authenticating");
+    setError("");
     try {
-      await privy.createNearWallet();
-      await completeWalletSignIn(PRIVY_WALLET_ID);
+      const [accessToken, identityToken] = await Promise.all([
+        getAccessToken(),
+        getIdentityToken(),
+      ]);
+      if (!accessToken || !identityToken)
+        throw new Error("Privy returned no identity token.");
+      await cofferApi.privySession({ accessToken, identityToken });
+      await refresh();
     } catch (caught) {
       setStatus("anonymous");
-      setError(errorMessage(caught));
+      setError(
+        caught instanceof ApiError
+          ? errorMessage(caught)
+          : "Privy sign-in did not finish. Please try again.",
+      );
     }
-  }, [completeWalletSignIn, privy]);
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!privy?.authenticated) exchangeTried.current = false;
+    else if (status === "anonymous" && !exchangeTried.current) {
+      exchangeTried.current = true;
+      const timer = window.setTimeout(() => void exchangePrivyTokens(), 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, [exchangePrivyTokens, privy?.authenticated, status]);
+
+  const signInWithPrivy = useCallback(() => {
+    if (!privy?.ready) return;
+    if (privy.authenticated) void exchangePrivyTokens();
+    else privy.login();
+  }, [exchangePrivyTokens, privy]);
 
   const createOrganization = useCallback(
     async (input: CreateOrganizationInput) => {
@@ -337,71 +218,19 @@ function AuthProviderInner({
     [refresh],
   );
 
-  const signVerifiedTransaction = useCallback(
-    async (
-      signerAccountId: string,
-      request: ReturnType<typeof intentsDepositWalletRequest>,
-    ) => {
-      if (status !== "authenticated" || !session) {
-        throw new Error("Coffer rejected an unsafe testnet deposit request.");
-      }
-      const nearConnector = await connector();
-      const connected = await nearConnector.getConnectedWallet();
-      if (
-        !connected.accounts.some(
-          (account) => account.accountId === signerAccountId,
-        )
-      ) {
-        throw new Error("Connect the verified testnet wallet before signing.");
-      }
-      const outcome = await connected.wallet.signAndSendTransaction(request);
-      const transactionHash = outcome.transaction.hash;
-      if (!/^[1-9A-HJ-NP-Za-km-z]{43,44}$/.test(transactionHash)) {
-        throw new Error("The wallet returned an invalid transaction hash.");
-      }
-      return transactionHash;
-    },
-    [connector, session, status],
-  );
-
-  const verifiedTestnetAccounts = useCallback(
-    () =>
+  const sessionWallet = useCallback(async () => {
+    const allowed = new Set(
       session?.wallets
-        .filter((wallet) => wallet.network === "testnet")
+        .filter((wallet) => wallet.network === "eip155")
         .map((wallet) => wallet.accountId) ?? [],
-    [session],
-  );
-
-  const signIntentsDeposit = useCallback(
-    (transaction: IntentsDepositTransaction) =>
-      signVerifiedTransaction(
-        transaction.signerAccountId,
-        intentsDepositWalletRequest(transaction, verifiedTestnetAccounts()),
-      ),
-    [signVerifiedTransaction, verifiedTestnetAccounts],
-  );
-
-  const signPayrollPayout = useCallback(
-    (transaction: PayrollPayoutTransaction) =>
-      signVerifiedTransaction(
-        transaction.signerAccountId,
-        payrollPayoutWalletRequest(transaction, verifiedTestnetAccounts()),
-      ),
-    [signVerifiedTransaction, verifiedTestnetAccounts],
-  );
-
-  const signInvoicePayment = useCallback(
-    (invoice: PublicInvoice, prepared: PublicNearPayment) =>
-      signVerifiedTransaction(
-        prepared.transaction.signerAccountId,
-        invoicePaymentWalletRequest(
-          invoice,
-          prepared,
-          verifiedTestnetAccounts(),
-        ),
-      ),
-    [signVerifiedTransaction, verifiedTestnetAccounts],
-  );
+    );
+    const wallet = privy?.wallets.find((candidate) =>
+      allowed.has(candidate.address.toLowerCase()),
+    );
+    if (!wallet)
+      throw new Error("Your signed-in wallet is not connected. Sign in again.");
+    return wallet.getEthereumProvider();
+  }, [privy, session]);
 
   const logout = useCallback(async () => {
     setError("");
@@ -411,13 +240,6 @@ function AuthProviderInner({
       if (!(caught instanceof ApiError && caught.code === "UNAUTHORIZED"))
         setError(errorMessage(caught));
     }
-    const connected = await connectorRef.current
-      ?.getConnectedWallet()
-      .catch(() => null);
-    if (connected)
-      await connectorRef.current
-        ?.disconnect(connected.wallet)
-        .catch(() => undefined);
     if (privy?.authenticated) await privy.logout().catch(() => undefined);
     localStorage.removeItem("coffer_organization_id");
     setSession(null);
@@ -446,20 +268,15 @@ function AuthProviderInner({
       currentOrganization,
       error,
       privyConfigured: Boolean(privy),
-      privyAuthenticated: privy?.authenticated ?? false,
       selectOrganization,
-      signInWithWallet: () => completeWalletSignIn(),
       signInWithPrivy,
       createOrganization,
       acceptInvitation,
-      signIntentsDeposit,
-      signPayrollPayout,
-      signInvoicePayment,
+      sessionWallet,
       logout,
       refresh,
     }),
     [
-      completeWalletSignIn,
       acceptInvitation,
       createOrganization,
       currentOrganization,
@@ -470,9 +287,7 @@ function AuthProviderInner({
       refresh,
       selectOrganization,
       session,
-      signIntentsDeposit,
-      signPayrollPayout,
-      signInvoicePayment,
+      sessionWallet,
       signInWithPrivy,
       status,
     ],
@@ -482,28 +297,13 @@ function AuthProviderInner({
 }
 
 function PrivyAuthProvider({ children }: PropsWithChildren) {
-  const { authenticated, ready, user } = usePrivy();
+  const { authenticated, ready } = usePrivy();
   const { login } = useLogin();
   const { logout } = useLogout();
-  const { createWallet } = useCreateWallet();
+  const { wallets } = useWallets();
   const adapter = useMemo<PrivyAdapter>(
-    () => ({
-      authenticated,
-      ready,
-      user,
-      login,
-      logout,
-      createNearWallet: async () => {
-        const hasNearWallet = Boolean(
-          user?.linkedAccounts.some(
-            (account) =>
-              account.type === "wallet" && account.chainType === "near",
-          ),
-        );
-        if (!hasNearWallet) await createWallet({ chainType: "near" });
-      },
-    }),
-    [authenticated, createWallet, login, logout, ready, user],
+    () => ({ authenticated, ready, login, logout, wallets }),
+    [authenticated, login, logout, ready, wallets],
   );
   return <AuthProviderInner privy={adapter}>{children}</AuthProviderInner>;
 }
@@ -515,7 +315,12 @@ export function AuthProviders({ children }: PropsWithChildren) {
     <PrivyProvider
       appId={appId}
       config={{
-        loginMethods: ["email", "google", "github"],
+        loginMethods: ["email", "google", "github", "wallet"],
+        embeddedWallets: {
+          ethereum: { createOnLogin: "users-without-wallets" },
+        },
+        defaultChain: celoSepolia,
+        supportedChains: [celoSepolia, celo],
         appearance: { theme: "light", accentColor: "#171916" },
       }}
     >

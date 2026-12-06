@@ -28,6 +28,7 @@ async function authenticated(page: Page, role: string) {
         sessionId: "session-1",
         userId,
         expiresAt: "2099-11-02T12:00:00.000Z",
+        email: null,
         wallets: [{ network: "testnet", accountId: "owner.testnet" }],
         memberships: [{ organizationId: orgId, role }],
       },
@@ -525,7 +526,7 @@ test("finance prepares an approved payroll for verified wallet signing", async (
     page.getByRole("region", { name: "Payroll payout verification" }),
   ).toContainText("EMP-001 · PREPARED");
   await expect(
-    page.getByRole("button", { name: "Sign and verify payout" }),
+    page.getByText("NEAR payout signing is moving to Celo."),
   ).toBeVisible();
 });
 
@@ -647,7 +648,9 @@ test("finance queues a reconciliation recheck without changing unknown status", 
   await expect(page.getByText("PROCESSING", { exact: true })).toBeVisible();
   await expect(page.getByText("REFUNDED", { exact: true })).toBeVisible();
   await expect(
-    page.locator(".operations-board .api-status").filter({ hasText: "SETTLED" }),
+    page
+      .locator(".operations-board .api-status")
+      .filter({ hasText: "SETTLED" }),
   ).toBeVisible();
 });
 

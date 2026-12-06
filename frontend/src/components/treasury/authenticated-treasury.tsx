@@ -140,7 +140,7 @@ function SplitBars({ amountAtomic }: { amountAtomic: string }) {
 }
 
 function IntentsAssetDiscovery() {
-  const { currentOrganization, signIntentsDeposit } = useAuth();
+  const { currentOrganization } = useAuth();
   const [discovery, setDiscovery] = useState<IntentsAssets | null>(null);
   const [originAssetId, setOriginAssetId] = useState("");
   const [destinationAssetId, setDestinationAssetId] = useState("");
@@ -395,30 +395,7 @@ function IntentsAssetDiscovery() {
                 </p>
                 <div className="button-row">
                   {!swap.depositTransactionHash && (
-                    <button
-                      className="button button-primary"
-                      disabled={Boolean(action)}
-                      onClick={() =>
-                        void run("sign", async () => {
-                          if (!currentOrganization)
-                            throw new Error("Select an organization first.");
-                          const transactionHash = await signIntentsDeposit(
-                            swap.transaction,
-                          );
-                          setSwap(
-                            await cofferApi.submitIntentsDeposit(
-                              currentOrganization.id,
-                              swap.id,
-                              transactionHash,
-                            ),
-                          );
-                        })
-                      }
-                    >
-                      {action === "sign"
-                        ? "Waiting for wallet…"
-                        : "Sign testnet deposit"}
-                    </button>
+                    <small>NEAR deposit signing is moving to Celo.</small>
                   )}
                   {swap.depositTransactionHash && (
                     <button

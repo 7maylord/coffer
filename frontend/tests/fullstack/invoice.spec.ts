@@ -75,9 +75,7 @@ test("J-01 creates an issued invoice and exposes verified wallet settlement", as
   await expect(
     page.getByRole("heading", { name: /Approve the exact invoice amount/ }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: /Pay with NEAR wallet/ }),
-  ).toBeVisible();
+  await expect(page.getByText(/moving to USDC on Celo/)).toBeVisible();
 
   await page.goto("/invoices");
   await page.getByRole("button", { name: new RegExp(invoiceNumber) }).click();

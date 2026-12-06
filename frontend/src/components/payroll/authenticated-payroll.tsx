@@ -85,7 +85,7 @@ export function AuthenticatedPayroll() {
 }
 
 function FinancePayroll() {
-  const { currentOrganization, session, signPayrollPayout } = useAuth();
+  const { currentOrganization, session } = useAuth();
   const organizationId = currentOrganization?.id;
   const [batches, setBatches] = useState<PayrollSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -304,7 +304,9 @@ function FinancePayroll() {
       ({ network }) => network === "testnet",
     )?.accountId;
     if (!signerAccountId) {
-      setError("Connect and verify a NEAR wallet before preparing payroll.");
+      setError(
+        "NEAR payroll payouts are moving to Celo; there is no NEAR wallet to sign with.",
+      );
       return;
     }
     setBusy(true);
@@ -320,42 +322,6 @@ function FinancePayroll() {
       );
     } catch (cause) {
       setError(message(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const pay = async (itemId: string) => {
-    if (!organizationId || !selected || !payout) return;
-    const item = payout.items.find(({ id }) => id === itemId);
-    if (!item?.transaction) return;
-    setBusy(true);
-    setError("");
-    try {
-      const transactionHash = await signPayrollPayout(item.transaction);
-      setPayout(
-        await cofferApi.reconcilePayrollPayout(
-          organizationId,
-          selected.id,
-          item.id,
-          transactionHash,
-        ),
-      );
-      await load(selected.id);
-    } catch (cause) {
-      setError(message(cause));
-      try {
-        setPayout(
-          await cofferApi.preparePayrollPayout(
-            organizationId,
-            selected.id,
-            payout.signerAccountId,
-            `payroll:${selected.id}:v${selected.version}`,
-          ),
-        );
-      } catch {
-        // Keep the original signing or reconciliation error.
-      }
     } finally {
       setBusy(false);
     }
@@ -588,13 +554,7 @@ function FinancePayroll() {
                         · {item.status}
                       </span>
                       {item.transaction && (
-                        <button
-                          className="button"
-                          disabled={busy}
-                          onClick={() => void pay(item.id)}
-                        >
-                          Sign and verify payout
-                        </button>
+                        <small>NEAR payout signing is moving to Celo.</small>
                       )}
                       {item.status === "RECONCILING" &&
                         item.transactionHash && (

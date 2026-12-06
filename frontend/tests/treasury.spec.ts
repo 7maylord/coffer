@@ -19,6 +19,7 @@ async function authenticated(page: Page, role = "OWNER") {
         sessionId: "session-1",
         userId,
         expiresAt: "2099-11-02T12:00:00.000Z",
+        email: null,
         wallets: [{ network: "testnet", accountId: "owner.testnet" }],
         memberships: [{ organizationId: orgId, role }],
       },
@@ -264,7 +265,7 @@ test("previews and prepares an exact Tidepool testnet swap without signing autom
 
   await page.getByRole("button", { name: "Prepare testnet swap" }).click();
   await expect(
-    page.getByRole("button", { name: "Sign testnet deposit" }),
+    page.getByText("NEAR deposit signing is moving to Celo."),
   ).toBeVisible();
   await expect(page.getByText(/ledger credit:/)).toContainText("none");
   expect(prepareBody).toEqual(dryQuoteBody);

@@ -9,6 +9,7 @@ import { Icon, Mark } from "@/components/coffer/icon";
 import { pages, type PageId } from "@/lib/demo";
 import { canAccessPage } from "@/lib/workspace-access";
 import { invitationToken } from "@/lib/invitation";
+import { signedInAs } from "@/lib/coffer-api";
 import { StateToast } from "@/components/ui/state-toast";
 import { toast } from "sonner";
 
@@ -28,8 +29,6 @@ function SignIn() {
     status,
     error,
     privyConfigured,
-    privyAuthenticated,
-    signInWithWallet,
     signInWithPrivy,
     refresh,
   } = useAuth();
@@ -39,34 +38,23 @@ function SignIn() {
       <span className="eyebrow">VERIFIED ACCESS</span>
       <h1>Step into your coffer.</h1>
       <p>
-        Your wallet signs a one-time NEP-413 message. It does not send a
-        transaction, add an access key, or move funds.
+        Sign in with email, Google, GitHub or your wallet. Signing in never
+        moves funds.
       </p>
       <StateToast id="sign-in-error" message={error} />
       <div className="auth-actions">
-        <button
-          className="button dark"
-          disabled={busy}
-          onClick={() => void signInWithWallet()}
-        >
-          <Icon name="shield" />
-          {busy ? "Waiting for your wallet…" : "Continue with a NEAR wallet"}
-        </button>
         {privyConfigured ? (
           <button
-            className="button light"
+            className="button dark"
             disabled={busy}
-            onClick={() => void signInWithPrivy()}
+            onClick={() => signInWithPrivy()}
           >
-            <Icon name="spark" />
-            {privyAuthenticated
-              ? "Sign NEAR challenge with Privy"
-              : "Continue with Privy"}
+            <Icon name="shield" />
+            {busy ? "Signing you in…" : "Sign in"}
           </button>
         ) : (
           <p className="auth-note">
-            Privy social login is available when its public App ID is
-            configured.
+            Sign-in is unavailable until the Privy App ID is configured.
           </p>
         )}
       </div>
@@ -103,8 +91,8 @@ function OrganizationSetup() {
       <span className="eyebrow">ONE LAST DETAIL</span>
       <h1>Name your workspace.</h1>
       <p>
-        Signed in as <strong>{session?.wallets[0]?.accountId}</strong>. Your
-        first workspace makes you its owner.
+        Signed in as <strong>{signedInAs(session)}</strong>. Your first
+        workspace makes you its owner.
       </p>
       <StateToast id="workspace-setup-error" message={error} />
       <form className="auth-form" onSubmit={(event) => void submit(event)}>
@@ -182,8 +170,8 @@ function InvitationAcceptance({
       <span className="eyebrow">WORKSPACE INVITATION</span>
       <h1>Join your team.</h1>
       <p>
-        Signed in as <strong>{session?.wallets[0]?.accountId}</strong>. The
-        invitation will only work for the NEAR account selected by its owner.
+        Signed in as <strong>{signedInAs(session)}</strong>. The invitation
+        only works for the email address it was sent to.
       </p>
       <StateToast id="invitation-error" message={failure || error} />
       <div className="auth-actions">
@@ -268,7 +256,7 @@ export function AuthenticatedWorkspace({ children }: PropsWithChildren) {
     <Workspace
       mode="authenticated"
       organizationName={currentOrganization.name}
-      accountId={session.wallets[0]?.accountId ?? "NEAR account"}
+      accountId={signedInAs(session)}
       role={currentOrganization.role}
       visiblePages={visiblePages}
       onLogout={() => void logout()}

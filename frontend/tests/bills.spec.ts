@@ -17,6 +17,7 @@ async function authenticated(page: Page, role: string) {
         sessionId: "session-1",
         userId,
         expiresAt: "2099-11-02T12:00:00.000Z",
+        email: null,
         wallets: [{ network: "testnet", accountId: "owner.testnet" }],
         memberships: [{ organizationId: orgId, role }],
       },
@@ -28,15 +29,13 @@ async function authenticated(page: Page, role: string) {
       json: [{ id: orgId, slug: "forma", name: "Forma Studio", role }],
     }),
   );
-  await page
-    .context()
-    .addCookies([
-      {
-        name: "coffer_csrf",
-        value: "c".repeat(43),
-        url: "http://127.0.0.1:3100",
-      },
-    ]);
+  await page.context().addCookies([
+    {
+      name: "coffer_csrf",
+      value: "c".repeat(43),
+      url: "http://127.0.0.1:3100",
+    },
+  ]);
 }
 
 function overview(bound: boolean, configured = true) {

@@ -119,9 +119,15 @@ export function routeReasonLabel(reason: string): string {
   return labels[reason] ?? reason.replaceAll("_", " ").toLowerCase();
 }
 
-/** The browser wallet (MetaMask, MiniPay, …) on the vault's chain. Only ever called from a click. */
-export async function connectWallet(chainId: number) {
-  const provider = (window as { ethereum?: EIP1193Provider }).ethereum;
+/**
+ * A wallet on the vault's chain: the given provider (the signed-in user's Privy wallet),
+ * else the injected browser wallet (MetaMask, MiniPay, …). Only ever called from a click.
+ */
+export async function connectWallet(
+  chainId: number,
+  given?: Parameters<typeof custom>[0],
+) {
+  const provider = given ?? (window as { ethereum?: EIP1193Provider }).ethereum;
   if (!provider)
     throw new Error(
       "No browser wallet found. Open Coffer in MiniPay or a wallet browser.",

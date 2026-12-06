@@ -14,6 +14,7 @@ async function authenticated(page: Page) {
         sessionId: "session-1",
         userId,
         expiresAt: "2026-11-20T12:00:00.000Z",
+        email: null,
         wallets: [{ network: "testnet", accountId: "jamie.testnet" }],
         memberships: [{ organizationId: orgId, role: "OWNER" }],
       },
@@ -106,7 +107,7 @@ test("staff create and issue an exact native-NEAR invoice", async ({
   await expect(page.getByText("HOSTED PAYMENT")).toBeVisible();
 });
 
-test("hosted invoice exposes the verified wallet payment boundary", async ({
+test("a hosted NEAR invoice tells the payer wallet payment moved to Celo", async ({
   page,
 }) => {
   await authenticated(page);
@@ -135,11 +136,11 @@ test("hosted invoice exposes the verified wallet payment boundary", async ({
   await expect(
     page.getByRole("heading", { name: /Approve the exact invoice amount/ }),
   ).toBeVisible();
-  await expect(page.getByText("jamie.testnet")).toBeVisible();
+  // NEAR wallet payment is gone; the payer is told where it went instead.
+  await expect(page.getByText(/moving to USDC on Celo/)).toBeVisible();
   await expect(
     page.getByRole("button", { name: /Pay with NEAR wallet/ }),
-  ).toBeEnabled();
-  await expect(page.getByText(/credits this invoice only after/)).toBeVisible();
+  ).toHaveCount(0);
 });
 
 test("invalid hosted token fails closed without exposing invoice data", async ({

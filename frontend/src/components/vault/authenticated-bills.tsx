@@ -242,6 +242,7 @@ function VaultSetup({
   symbol: string;
   run: Run;
 }) {
+  const { sessionWallet } = useAuth();
   const [perBill, setPerBill] = useState("100");
   const [perWeek, setPerWeek] = useState("500");
   const [existing, setExisting] = useState("");
@@ -259,7 +260,10 @@ function VaultSetup({
   const factory = overview.factoryAddress!;
 
   const bind = async (vault: Address) => {
-    const { wallet, account } = await connectWallet(chainId);
+    const { wallet, account } = await connectWallet(
+      chainId,
+      await sessionWallet(),
+    );
     const signature = await wallet.signMessage({
       account,
       message: bindingMessage({
@@ -282,7 +286,10 @@ function VaultSetup({
       const weekCap = BigInt(parseAtomic(perWeek, decimals));
       if (perBillCap > weekCap)
         throw new Error("The per-bill limit can't exceed the weekly limit.");
-      const { wallet, client } = await connectWallet(chainId);
+      const { wallet, client } = await connectWallet(
+        chainId,
+        await sessionWallet(),
+      );
       const hash = await wallet.writeContract({
         address: factory,
         abi: factoryAbi,
@@ -392,6 +399,7 @@ function VaultPanel({
   symbol: string;
   run: Run;
 }) {
+  const { sessionWallet } = useAuth();
   const binding = overview.binding!;
   const [deposit, setDeposit] = useState("");
   const [perBill, setPerBill] = useState("");
@@ -403,7 +411,10 @@ function VaultPanel({
     done: string,
   ) =>
     run(async () => {
-      const connected = await connectWallet(binding.chainId);
+      const connected = await connectWallet(
+        binding.chainId,
+        await sessionWallet(),
+      );
       if (connected.account.toLowerCase() !== binding.ownerAddress)
         throw new Error("Switch your wallet to the vault owner's account.");
       await connected.client.waitForTransactionReceipt({
@@ -676,13 +687,17 @@ function BillsTable({
   symbol: string;
   run: Run;
 }) {
+  const { sessionWallet } = useAuth();
   const binding = overview.binding!;
   const vendor = (bill: VendorBill) =>
     payees.find((payee) => payee.id === bill.payeeId)?.vendorRef ?? "Supplier";
 
   const approve = (bill: VendorBill) =>
     run(async () => {
-      const { wallet, client, account } = await connectWallet(binding.chainId);
+      const { wallet, client, account } = await connectWallet(
+        binding.chainId,
+        await sessionWallet(),
+      );
       if (account.toLowerCase() !== binding.ownerAddress)
         throw new Error("Switch your wallet to the vault owner's account.");
       const hash = await wallet.writeContract({
@@ -816,12 +831,16 @@ function PayeesTable({
   busy: boolean;
   run: Run;
 }) {
+  const { sessionWallet } = useAuth();
   const binding = overview.binding!;
   const [notes, setNotes] = useState<Record<string, string>>({});
 
   const allow = (payee: VaultPayee) =>
     run(async () => {
-      const { wallet, client, account } = await connectWallet(binding.chainId);
+      const { wallet, client, account } = await connectWallet(
+        binding.chainId,
+        await sessionWallet(),
+      );
       if (account.toLowerCase() !== binding.ownerAddress)
         throw new Error("Switch your wallet to the vault owner's account.");
       const hash = await wallet.writeContract({

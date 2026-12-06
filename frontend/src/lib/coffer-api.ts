@@ -2,12 +2,10 @@ import { z } from "zod";
 import type { operations } from "@/lib/api-schema";
 import { intentsTransactionMatchesSwap } from "@/lib/intents-wallet";
 
-export type AuthChallenge =
-  operations["Auth.createNearChallenge"]["responses"][201]["content"]["application/json"];
 export type SessionPrincipal =
   operations["Auth.session"]["responses"][200]["content"]["application/json"];
-export type VerifyNearInput =
-  operations["Auth.verifyNear"]["requestBody"]["content"]["application/json"];
+export type PrivySessionInput =
+  operations["Auth.privy"]["requestBody"]["content"]["application/json"];
 export type Organization =
   operations["Organization.list"]["responses"][200]["content"]["application/json"][number];
 export type CreateOrganizationInput =
@@ -48,18 +46,6 @@ export type Agent = AgentWorkspace["agents"][number];
 export type AgentInput =
   operations["Automation.createAgent"]["requestBody"]["content"]["application/json"];
 
-const challengeSchema = z
-  .object({
-    challengeId: z.uuid(),
-    network: z.literal("testnet"),
-    message: z.string().min(1),
-    recipient: z.url(),
-    nonce: z.string().min(1),
-    state: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-    expiresAt: z.iso.datetime(),
-  })
-  .strict();
-
 const roleSchema = z.enum([
   "OWNER",
   "FINANCE_ADMIN",
@@ -75,6 +61,7 @@ const sessionSchema = z
     sessionId: z.string().min(1),
     userId: z.string().min(1),
     expiresAt: z.iso.datetime(),
+    email: z.email().nullable(),
     wallets: z.array(
       z
         .object({
@@ -123,8 +110,7 @@ const organizationInviteSchema = z
   .object({
     inviteId: z.uuid(),
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-    network: z.string().min(1),
-    targetNearAccountId: z.string().min(2),
+    targetEmail: z.email(),
     role: z.literal("employee"),
     expiresAt: z.iso.datetime(),
   })
@@ -1420,11 +1406,19 @@ async function request<T>(
   return parsed.data;
 }
 
+/** What to show for "Signed in as": the verified email, else a short wallet address. */
+export function signedInAs(session: SessionPrincipal | null): string {
+  if (session?.email) return session.email;
+  const wallet = session?.wallets[0]?.accountId;
+  if (!wallet) return "your account";
+  return /^0x[0-9a-f]{40}$/.test(wallet)
+    ? `${wallet.slice(0, 6)}…${wallet.slice(-4)}`
+    : wallet;
+}
+
 export const cofferApi = {
-  createChallenge: () =>
-    request("/v1/auth/near/challenge", challengeSchema, { method: "POST" }),
-  verifyNear: (input: VerifyNearInput) =>
-    request("/v1/auth/near/verify", verifyResultSchema, {
+  privySession: (input: PrivySessionInput) =>
+    request("/v1/auth/privy", verifyResultSchema, {
       method: "POST",
       body: JSON.stringify(input),
     }),
@@ -1436,13 +1430,13 @@ export const cofferApi = {
       `/v1/orgs/${encodeURIComponent(organizationId)}/members`,
       z.array(organizationMemberSchema),
     ),
-  inviteEmployee: (organizationId: string, targetNearAccountId: string) =>
+  inviteEmployee: (organizationId: string, targetEmail: string) =>
     request(
       `/v1/orgs/${encodeURIComponent(organizationId)}/invites`,
       organizationInviteSchema,
       {
         method: "POST",
-        body: JSON.stringify({ targetNearAccountId, role: "employee" }),
+        body: JSON.stringify({ targetEmail, role: "employee" }),
       },
       true,
     ),

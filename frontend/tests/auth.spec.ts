@@ -4,7 +4,8 @@ const session = (role = "OWNER") => ({
   sessionId: "session-1",
   userId: "user-1",
   expiresAt: "2026-11-02T12:00:00.000Z",
-  wallets: [{ network: "testnet", accountId: "jamie.testnet" }],
+  email: "jamie@example.com",
+  wallets: [{ network: "eip155", accountId: `0x${"a".repeat(40)}` }],
   memberships: [{ organizationId: "org-1", role }],
 });
 
@@ -32,12 +33,13 @@ test("logged-out and unavailable sessions fail closed", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Step into your coffer." }),
   ).toBeVisible();
+  // One Privy entry point (email, Google, GitHub, wallet); no NEAR login remains.
   await expect(
-    page.getByRole("button", { name: "Continue with a NEAR wallet" }),
+    page
+      .getByRole("button", { name: "Sign in", exact: true })
+      .or(page.getByText("Sign-in is unavailable until the Privy App ID")),
   ).toBeVisible();
-  await expect(
-    page.getByText(/Privy social login is available|Continue with Privy/),
-  ).toBeVisible();
+  await expect(page.getByText(/NEAR/)).toHaveCount(0);
 
   await page.unroute("**/api/coffer/v1/auth/session");
   await page.route("**/api/coffer/v1/auth/session", (route) =>
@@ -62,7 +64,7 @@ test("verified session restores organization identity and role guards", async ({
   if (isMobile)
     await page.getByRole("button", { name: "Open navigation" }).click();
   await expect(
-    page.getByRole("button", { name: /jamie\.testnet employee/i }),
+    page.getByRole("button", { name: /jamie@example\.com employee/i }),
   ).toBeVisible();
   await expect(page.getByRole("link", { name: /Forma Studio/i })).toBeVisible();
   await expect(
@@ -125,7 +127,7 @@ test("logout supplies CSRF and clears the authenticated shell", async ({
   await expect(page.getByText("CONNECTED", { exact: true })).toBeVisible();
   if (isMobile)
     await page.getByRole("button", { name: "Open navigation" }).click();
-  await page.getByRole("button", { name: /jamie\.testnet owner/i }).click();
+  await page.getByRole("button", { name: /jamie@example\.com owner/i }).click();
   await expect(
     page.getByRole("heading", { name: "Step into your coffer." }),
   ).toBeVisible();
@@ -204,9 +206,9 @@ test("owner creates a wallet-targeted employee invitation", async ({
       json: [
         {
           userId: "11111111-1111-4111-8111-111111111111",
-          displayName: "jamie.testnet",
+          displayName: "jamie@example.com",
           role: "OWNER",
-          wallets: [{ network: "testnet", accountId: "jamie.testnet" }],
+          wallets: [{ network: "eip155", accountId: `0x${"a".repeat(40)}` }],
         },
       ],
     }),
@@ -214,7 +216,7 @@ test("owner creates a wallet-targeted employee invitation", async ({
   await page.route("**/api/coffer/v1/orgs/org-1/invites", async (route) => {
     expect(route.request().headers()["x-csrf-token"]).toBe(csrf);
     expect(await route.request().postDataJSON()).toEqual({
-      targetNearAccountId: "alex.testnet",
+      targetEmail: "alex@example.com",
       role: "employee",
     });
     await route.fulfill({
@@ -222,8 +224,7 @@ test("owner creates a wallet-targeted employee invitation", async ({
       json: {
         inviteId: "22222222-2222-4222-8222-222222222222",
         token,
-        network: "testnet",
-        targetNearAccountId: "alex.testnet",
+        targetEmail: "alex@example.com",
         role: "employee",
         expiresAt: "2026-11-11T12:00:00.000Z",
       },
@@ -232,14 +233,23 @@ test("owner creates a wallet-targeted employee invitation", async ({
 
   await page.goto("/settings");
   const details = page.getByLabel("Workspace details");
-  await expect(details.getByText("Forma Studio", { exact: true })).toBeVisible();
-  await expect(details.getByText("forma-studio", { exact: true })).toBeVisible();
-  await expect(details.getByText("jamie.testnet", { exact: true })).toBeVisible();
+  await expect(
+    details.getByText("Forma Studio", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    details.getByText("forma-studio", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    details.getByText("jamie@example.com", { exact: true }),
+  ).toBeVisible();
   await expect(details.getByText("OWNER", { exact: true })).toBeVisible();
   await expect(page.getByText("Sample workspace preferences")).toHaveCount(0);
-  await page.getByLabel("Employee NEAR account").fill("alex.testnet");
+  await page.getByLabel("Employee email").fill(" Alex@Example.com ");
   await page.getByRole("button", { name: "Create invitation" }).click();
   await expect(page.getByText("Invitation ready")).toBeVisible();
+  await expect(
+    page.getByText("Send this link only to alex@example.com."),
+  ).toBeVisible();
   await expect(page.getByLabel("Employee invitation link")).toHaveValue(
     `${new URL(page.url()).origin}/overview#invite=${token}`,
   );
@@ -267,7 +277,7 @@ test("the targeted employee accepts an invitation before workspace setup", async
       status: 200,
       json: {
         ...session("EMPLOYEE"),
-        wallets: [{ network: "testnet", accountId: "alex.testnet" }],
+        email: "alex@example.com",
         memberships: accepted ? [{ organizationId, role: "EMPLOYEE" }] : [],
       },
     }),
@@ -294,6 +304,7 @@ test("the targeted employee accepts an invitation before workspace setup", async
   await expect(
     page.getByRole("heading", { name: "Join your team." }),
   ).toBeVisible();
+  await expect(page.getByText("alex@example.com")).toBeVisible();
   await page.getByRole("button", { name: "Accept invitation" }).click();
   await expect(
     page.getByRole("heading", { name: "This page is outside your role." }),

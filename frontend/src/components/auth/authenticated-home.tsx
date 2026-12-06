@@ -9,6 +9,7 @@ import {
   cofferApi,
   type OrganizationInvite,
   type OrganizationMember,
+  signedInAs,
 } from "@/lib/coffer-api";
 import { invitationUrl } from "@/lib/invitation";
 import { StateToast } from "@/components/ui/state-toast";
@@ -17,7 +18,7 @@ import { toast } from "sonner";
 export function AuthenticatedOverview() {
   const { currentOrganization, session } = useAuth();
   if (!currentOrganization || !session) return null;
-  const accountId = session.wallets[0]?.accountId ?? "NEAR account";
+  const accountId = signedInAs(session);
 
   return (
     <>
@@ -90,7 +91,7 @@ export function AuthenticatedOverview() {
 export function AuthenticatedSettings() {
   const { currentOrganization, session } = useAuth();
   const [members, setMembers] = useState<OrganizationMember[]>([]);
-  const [accountId, setAccountId] = useState("");
+  const [email, setEmail] = useState("");
   const [invite, setInvite] = useState<OrganizationInvite | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -119,15 +120,15 @@ export function AuthenticatedSettings() {
       setInvite(
         await cofferApi.inviteEmployee(
           currentOrganization.id,
-          accountId.trim().toLowerCase(),
+          email.trim().toLowerCase(),
         ),
       );
-      setAccountId("");
+      setEmail("");
     } catch (caught) {
       setMessage(
         caught instanceof ApiError && caught.code === "FORBIDDEN"
           ? "Only the workspace owner can invite employees."
-          : "Coffer could not create this invitation. Check the account ID and try again.",
+          : "Coffer could not create this invitation. Check the email address and try again.",
       );
     } finally {
       setBusy(false);
@@ -186,8 +187,8 @@ export function AuthenticatedSettings() {
             <dd>{currentOrganization.slug}</dd>
           </div>
           <div>
-            <dt>NEAR account</dt>
-            <dd>{session.wallets[0]?.accountId ?? "—"}</dd>
+            <dt>Signed in as</dt>
+            <dd>{signedInAs(session)}</dd>
           </div>
           <div>
             <dt>Role</dt>
@@ -203,24 +204,23 @@ export function AuthenticatedSettings() {
         <span className="eyebrow">TEAM ACCESS</span>
         <h2>Invite an employee</h2>
         <p>
-          Enter the employee&apos;s exact NEAR account. The single-use link
-          expires after 24 hours and cannot be accepted by another wallet.
+          Enter the employee&apos;s email. The single-use link expires after 24
+          hours and only works for someone signed in with that verified email.
         </p>
         <form
           className="form-stack"
           onSubmit={(event) => void createInvite(event)}
         >
           <label>
-            Employee NEAR account
+            Employee email
             <input
               required
-              minLength={2}
-              maxLength={64}
-              pattern="[a-z0-9]+(?:[._-][a-z0-9]+)*"
-              placeholder="employee.testnet"
+              type="email"
+              maxLength={254}
+              placeholder="employee@example.com"
               autoComplete="off"
-              value={accountId}
-              onChange={(event) => setAccountId(event.target.value)}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
             />
           </label>
           <button className="button dark" disabled={busy}>
@@ -231,7 +231,7 @@ export function AuthenticatedSettings() {
         {invite && (
           <div className="invite-result" aria-live="polite">
             <strong>Invitation ready</strong>
-            <p>Send this link only to {invite.targetNearAccountId}.</p>
+            <p>Send this link only to {invite.targetEmail}.</p>
             <input
               readOnly
               value={link}
