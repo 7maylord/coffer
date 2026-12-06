@@ -1,14 +1,19 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
+import { encodeFunctionData, parseAbi, type Hex } from 'viem';
 import { z } from 'zod';
+import type { SessionPrincipal } from '../auth/auth.types.js';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
-import {
-  AssetRegistry,
-  AssetRegistryError,
-} from '../treasury/asset-registry.js';
+import { AssetRegistry } from '../treasury/asset-registry.js';
 import { parseAtomicAmount } from '../treasury/money.js';
-import { NearTestnetTransferAdapter } from '../settlement/near-testnet-transfer.adapter.js';
-import type { NearTransferInstruction } from '../settlement/provider-adapter.types.js';
+import { ProviderAdapterError } from '../settlement/provider-adapter.types.js';
+import {
+  VAULT_CHAIN,
+  type Address,
+  type VaultChain,
+} from '../vault/vault-chain.js';
+import { VaultService } from '../vault/vault.service.js';
+import { verifyPayrollTransfer } from './payroll-transfer.js';
 import { parseSyntheticPayrollCsv } from './payroll-csv.js';
 import { PayrollEnvelopeEncryption } from './payroll-crypto.js';
 import {
@@ -35,13 +40,18 @@ const reference = z
   .regex(/^[A-Za-z0-9._-]+$/);
 const positiveAtomic = z.string().regex(/^[1-9][0-9]{0,77}$/);
 const digestSchema = z.string().regex(/^[0-9a-f]{64}$/);
-const nearAccount = z
+const evmAddress = z
   .string()
-  .min(2)
-  .max(64)
-  .regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/);
+  .regex(/^0x[0-9a-fA-F]{40}$/)
+  .transform((value) => value.toLowerCase() as Address);
 const idempotencyKey = z.string().trim().min(8).max(128);
-const transactionHashSchema = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{43,44}$/);
+const transactionHashSchema = z
+  .string()
+  .regex(/^0x[0-9a-fA-F]{64}$/)
+  .transform((value) => value.toLowerCase() as Hex);
+const transferAbi = parseAbi([
+  'function transfer(address to, uint256 amount) returns (bool)',
+]);
 const privateOutputSchema = z
   .object({
     findings: z
@@ -76,8 +86,8 @@ export class PayrollService {
     private readonly encryption: PayrollEnvelopeEncryption,
     @Inject(AssetRegistry) private readonly assets: AssetRegistry,
     @Inject(APP_ENVIRONMENT) private readonly environment: AppEnvironment,
-    @Inject(NearTestnetTransferAdapter)
-    private readonly transfers: NearTestnetTransferAdapter,
+    @Inject(VaultService) private readonly vaults: VaultService,
+    @Inject(VAULT_CHAIN) private readonly chain: VaultChain | null,
   ) {}
 
   async importSynthetic(
@@ -112,6 +122,10 @@ export class PayrollService {
     if (!parsedInput.success) throw invalidImport();
     const value = parsedInput.data;
     const batchReference = value.reference;
+    // The Celo token is registered from on-chain metadata, not statically.
+    if (value.assetId.startsWith('eip155:') && this.chain) {
+      await this.vaults.ensureAsset().catch(() => undefined);
+    }
     this.assets.require(value.assetId);
     const perEmployeeCap = parseAtomicAmount(value.perEmployeeCapAtomic);
     const batchCap = parseAtomicAmount(value.batchCapAtomic);
@@ -378,18 +392,30 @@ export class PayrollService {
   async preparePayout(
     organizationId: string,
     batchId: string,
-    actorUserId: string,
-    signerAccountIdInput: string,
+    principal: SessionPrincipal,
+    signerAddressInput: string,
     idempotencyKeyInput: string,
   ) {
     this.assertPayoutEnabled();
-    const signerAccountId = nearAccount.parse(signerAccountIdInput);
+    const actorUserId = principal.userId;
+    const signerAccountId = evmAddress.parse(signerAddressInput);
+    if (
+      !principal.wallets.some(
+        ({ network, accountId }) =>
+          network === 'eip155' && accountId === signerAccountId,
+      )
+    ) {
+      throw new PayrollError(
+        'PAYROLL_ACCESS_DENIED',
+        'The payout signer must be a wallet linked to this session',
+      );
+    }
     const key = idempotencyKey.parse(idempotencyKeyInput);
     const batch = await this.requireBatch(organizationId, batchId);
     const existing = await this.store.payoutRun(organizationId, batchId);
     if (existing) this.assertPayoutIntegrity(batch, existing);
     else this.assertPayoutReady(batch);
-    const plan = this.payoutPlan(batch, signerAccountId);
+    const plan = await this.payoutPlan(batch, signerAccountId);
     const requestDigest = digest({
       domain: 'coffer:payroll-payout-request:v1',
       organizationId,
@@ -450,7 +476,7 @@ export class PayrollService {
       );
     }
     this.assertPayoutIntegrity(batch, run);
-    const plan = this.payoutPlan(batch, run.signerAccountId);
+    const plan = await this.payoutPlan(batch, run.signerAccountId as Address);
     const item = run.items.find(({ id }) => id === payoutItemId);
     const planned = item
       ? plan.find(({ line }) => line.id === item.payrollLineId)
@@ -487,18 +513,36 @@ export class PayrollService {
         'Payroll payout already has different transaction evidence',
       );
     }
-    const evidence = await this.transfers.verifyAndClaim({
-      ...planned.instruction,
-      transactionHash: normalizedTransactionHash,
+    const chain = this.requireChain();
+    const [receipt, finalizedBlock] = await Promise.all([
+      chain.transferReceipt(normalizedTransactionHash),
+      chain.finalizedBlock(),
+    ]).catch(() => {
+      throw new ProviderAdapterError(
+        'PROVIDER_UNAVAILABLE',
+        'Celo RPC is unavailable',
+      );
     });
+    const { instruction } = planned;
+    // Not mined or not final: the hash stays bound to this line and the client polls.
+    if (
+      verifyPayrollTransfer(receipt, finalizedBlock, instruction) === 'pending'
+    ) {
+      return this.payoutView(claimed, plan);
+    }
     const updated = await this.store.verifyPayoutItem({
       organizationId,
       payoutRunId: run.id,
       payoutItemId,
       actorUserId,
-      transactionHash: evidence.transactionHash,
-      evidenceDigest: evidence.evidenceDigest,
-      verifiedAt: new Date(evidence.verifiedAt),
+      transactionHash: normalizedTransactionHash,
+      evidenceDigest: digest({
+        domain: 'coffer:payroll-payout-evidence:v1',
+        ...instruction,
+        transactionHash: normalizedTransactionHash,
+        blockNumber: receipt!.blockNumber.toString(),
+      }),
+      verifiedAt: new Date(),
     });
     if (!updated) {
       throw new PayrollError(
@@ -690,7 +734,10 @@ export class PayrollService {
   }
 
   private assertPayoutEnabled() {
-    if (!this.environment.FEATURE_PAYROLL_BATCH_PAYOUT) {
+    if (
+      !this.environment.FEATURE_PAYROLL_BATCH_PAYOUT ||
+      !this.environment.LIVE_TRANSFERS_ENABLED
+    ) {
       throw new PayrollError(
         'PAYROLL_PAYOUT_DISABLED',
         'Payroll payouts are disabled',
@@ -708,7 +755,6 @@ export class PayrollService {
         'Exact payroll manifest approval is required before payout',
       );
     }
-    this.requirePayoutAsset(batch.assetId);
   }
 
   private assertPayoutIntegrity(
@@ -726,66 +772,100 @@ export class PayrollService {
         'Payroll payout no longer matches its approved manifest',
       );
     }
-    this.requirePayoutAsset(batch.assetId);
   }
 
-  private requirePayoutAsset(assetId: string) {
-    try {
-      this.assets.assertAdapter(assetId, 'near-testnet');
-    } catch (error) {
-      if (error instanceof AssetRegistryError) {
-        throw new PayrollError(
-          'PAYROLL_PAYOUT_NOT_READY',
-          'Payroll asset is not supported by the testnet payout adapter',
-        );
-      }
-      throw error;
+  private requireChain() {
+    if (!this.chain) {
+      throw new PayrollError(
+        'PAYROLL_PAYOUT_DISABLED',
+        'Celo chain access is not configured',
+      );
     }
+    return this.chain;
   }
 
-  private payoutPlan(batch: StoredPayrollBatch, signerAccountId: string) {
+  /** The payroll asset must be the configured Celo token (ADR-0022). */
+  private async requirePayoutToken(assetId: string) {
+    this.requireChain();
+    const asset = await this.vaults.ensureAsset().catch(() => {
+      throw new PayrollError(
+        'PAYROLL_PAYOUT_DISABLED',
+        'Celo payroll token is not available',
+      );
+    });
+    if (asset.assetId !== assetId || !asset.tokenContract) {
+      throw new PayrollError(
+        'PAYROLL_PAYOUT_NOT_READY',
+        'Payroll asset is not the configured Celo token',
+      );
+    }
+    return {
+      chainId: this.environment.CELO_CHAIN_ID!,
+      token: asset.tokenContract as Address,
+    };
+  }
+
+  private async payoutPlan(batch: StoredPayrollBatch, from: Address) {
+    const { chainId, token } = await this.requirePayoutToken(batch.assetId);
     const decrypted = this.decryptLines(batch);
     return decrypted.map((line) => {
-      const instruction: NearTransferInstruction = {
+      const to = evmAddress.safeParse(line.profile.payoutAccount);
+      if (!to.success) {
+        throw new PayrollError(
+          'PAYROLL_PAYOUT_NOT_READY',
+          'Payout accounts must be EVM addresses; re-import this payroll',
+        );
+      }
+      const instruction = {
         organizationId: batch.organizationId,
         referenceId: `payroll:${batch.id}:${line.id}`,
-        network: 'testnet',
-        assetId: batch.assetId,
-        signerAccountId,
-        receiverAccountId: nearAccount.parse(line.profile.payoutAccount),
+        chainId,
+        token,
+        from,
+        to: to.data,
         amountAtomic: positiveAtomic.parse(line.netAmountAtomic),
       };
       return { line, instruction, instructionDigest: digest(instruction) };
     });
   }
 
-  private async payoutView(
+  private payoutView(
     run: StoredPayrollPayoutRun,
-    plan: ReturnType<PayrollService['payoutPlan']>,
+    plan: Awaited<ReturnType<PayrollService['payoutPlan']>>,
   ) {
-    const items = await Promise.all(
-      run.items.map(async (item) => {
-        const planned = plan.find(({ line }) => line.id === item.payrollLineId);
-        if (!planned || planned.instructionDigest !== item.instructionDigest) {
-          throw new PayrollError(
-            'PAYROLL_PAYOUT_CONFLICT',
-            'Stored payout instruction does not match the approved payroll',
-          );
-        }
-        return {
-          id: item.id,
-          payrollLineId: item.payrollLineId,
-          status: item.status,
-          transactionHash: item.transactionHash,
-          evidenceDigest: item.evidenceDigest,
-          verifiedAt: item.verifiedAt,
-          transaction:
-            item.status === 'PREPARED'
-              ? await this.transfers.walletTransaction(planned.instruction)
-              : null,
-        };
-      }),
-    );
+    const items = run.items.map((item) => {
+      const planned = plan.find(({ line }) => line.id === item.payrollLineId);
+      if (!planned || planned.instructionDigest !== item.instructionDigest) {
+        throw new PayrollError(
+          'PAYROLL_PAYOUT_CONFLICT',
+          'Stored payout instruction does not match the approved payroll',
+        );
+      }
+      return {
+        id: item.id,
+        payrollLineId: item.payrollLineId,
+        status: item.status,
+        transactionHash: item.transactionHash,
+        evidenceDigest: item.evidenceDigest,
+        verifiedAt: item.verifiedAt,
+        // Unsigned call for the employer's wallet; offered only while nothing was submitted.
+        transaction:
+          item.status === 'PREPARED'
+            ? {
+                chainId: planned.instruction.chainId,
+                to: planned.instruction.token,
+                data: encodeFunctionData({
+                  abi: transferAbi,
+                  functionName: 'transfer',
+                  args: [
+                    planned.instruction.to,
+                    BigInt(planned.instruction.amountAtomic),
+                  ],
+                }),
+              }
+            : null,
+      };
+    });
     return {
       id: run.id,
       batchId: run.batchId,

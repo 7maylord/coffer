@@ -59,16 +59,12 @@ const analysisSchema = z
   .strict();
 const payoutPreparationSchema = z
   .object({
-    signerAccountId: z
-      .string()
-      .min(2)
-      .max(64)
-      .regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/),
+    signerAddress: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
   })
   .strict();
 const payoutEvidenceSchema = z
   .object({
-    transactionHash: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{43,44}$/),
+    transactionHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
   })
   .strict();
 const uuid = z.string().uuid();
@@ -112,9 +108,9 @@ const analysisOpenApi: SchemaObject = {
 const payoutPreparationOpenApi: SchemaObject = {
   type: 'object',
   additionalProperties: false,
-  required: ['signerAccountId'],
+  required: ['signerAddress'],
   properties: {
-    signerAccountId: { type: 'string', minLength: 2, maxLength: 64 },
+    signerAddress: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' },
   },
 };
 const payoutEvidenceOpenApi: SchemaObject = {
@@ -122,7 +118,7 @@ const payoutEvidenceOpenApi: SchemaObject = {
   additionalProperties: false,
   required: ['transactionHash'],
   properties: {
-    transactionHash: { type: 'string', minLength: 43, maxLength: 44 },
+    transactionHash: { type: 'string', pattern: '^0x[0-9a-fA-F]{64}$' },
   },
 };
 const payoutRunOpenApi: SchemaObject = {
@@ -170,7 +166,20 @@ const payoutRunOpenApi: SchemaObject = {
           verifiedAt: {
             oneOf: [{ type: 'string', format: 'date-time' }, { type: 'null' }],
           },
-          transaction: { oneOf: [{ type: 'object' }, { type: 'null' }] },
+          transaction: {
+            oneOf: [
+              {
+                type: 'object',
+                required: ['chainId', 'to', 'data'],
+                properties: {
+                  chainId: { type: 'integer' },
+                  to: { type: 'string' },
+                  data: { type: 'string' },
+                },
+              },
+              { type: 'null' },
+            ],
+          },
         },
       },
     },
@@ -454,7 +463,8 @@ export class PayrollController {
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   @ApiBody({ schema: payoutPreparationOpenApi })
   @ApiOperation({
-    summary: 'Prepare exact wallet-signed testnet payroll transactions',
+    summary:
+      'Prepare one unsigned Celo token transfer per approved payroll line',
   })
   @ApiResponse({ status: 201, schema: payoutRunOpenApi })
   preparePayout(
@@ -469,8 +479,8 @@ export class PayrollController {
       return this.payroll.preparePayout(
         organizationId,
         uuid.parse(batchId),
-        requestPrincipal(request).userId,
-        value.signerAccountId,
+        requestPrincipal(request),
+        value.signerAddress,
         key ?? '',
       );
     });

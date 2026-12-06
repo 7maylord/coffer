@@ -80,14 +80,14 @@ describe('PayrollController', () => {
       organizationId,
       entityId,
       'payroll-1',
-      { signerAccountId: 'payer.testnet' },
+      { signerAddress: `0x${'a'.repeat(40)}` },
     );
     await controller.reconcilePayoutItem(
       request,
       organizationId,
       entityId,
       entityId,
-      { transactionHash: '1'.repeat(43) },
+      { transactionHash: `0x${'1'.repeat(64)}` },
     );
     expect(payroll.importSynthetic).toHaveBeenCalledWith(
       organizationId,
@@ -110,8 +110,8 @@ describe('PayrollController', () => {
     expect(payroll.preparePayout).toHaveBeenCalledWith(
       organizationId,
       entityId,
-      userId,
-      'payer.testnet',
+      expect.objectContaining({ userId }),
+      `0x${'a'.repeat(40)}`,
       'payroll-1',
     );
     expect(payroll.reconcilePayoutItem).toHaveBeenCalledWith(
@@ -119,7 +119,7 @@ describe('PayrollController', () => {
       entityId,
       entityId,
       userId,
-      '1'.repeat(43),
+      `0x${'1'.repeat(64)}`,
     );
   });
 
@@ -194,7 +194,7 @@ describe('PayrollController', () => {
         organizationId,
         entityId,
         entityId,
-        { transactionHash: '1'.repeat(43) },
+        { transactionHash: `0x${'1'.repeat(64)}` },
       ),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
 
@@ -207,7 +207,7 @@ describe('PayrollController', () => {
         organizationId,
         entityId,
         entityId,
-        { transactionHash: '1'.repeat(43) },
+        { transactionHash: `0x${'1'.repeat(64)}` },
       ),
     ).rejects.toBeInstanceOf(ConflictException);
   });
@@ -223,7 +223,7 @@ describe('PayrollController', () => {
         organizationId,
         entityId,
         undefined,
-        { signerAccountId: 'INVALID ACCOUNT' },
+        { signerAddress: 'payer.testnet' },
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(

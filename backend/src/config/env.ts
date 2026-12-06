@@ -240,12 +240,14 @@ const envSchema = z
     }
     if (
       value.FEATURE_PAYROLL_BATCH_PAYOUT &&
-      (!value.LIVE_TRANSFERS_ENABLED || !value.NEAR_TESTNET_TRANSFERS_ENABLED)
+      (!value.CELO_VAULT_ENABLED || value.CELO_CHAIN_ID !== 11142220)
     ) {
+      // ADR-0022: Celo Sepolia only until a mainnet decision.
       context.addIssue({
         code: 'custom',
         path: ['FEATURE_PAYROLL_BATCH_PAYOUT'],
-        message: 'Payroll payouts require the gated testnet transfer adapter',
+        message:
+          'Payroll payouts require the Celo vault config on Celo Sepolia',
       });
     }
     if (

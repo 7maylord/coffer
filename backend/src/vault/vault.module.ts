@@ -43,6 +43,6 @@ import { VAULT_STORE } from './vault.types.js';
     VaultService,
     VaultOutboxProcessor,
   ],
-  exports: [VaultOutboxProcessor],
+  exports: [VaultOutboxProcessor, VaultService, VAULT_CHAIN],
 })
 export class VaultModule {}

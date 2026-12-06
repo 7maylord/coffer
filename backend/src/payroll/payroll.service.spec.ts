@@ -1,7 +1,9 @@
 import { parseEnvironment } from '../config/env.js';
 import { AssetRegistry } from '../treasury/asset-registry.js';
-import { NearTestnetTransferAdapter } from '../settlement/near-testnet-transfer.adapter.js';
-import { ProviderAdapterError } from '../settlement/provider-adapter.types.js';
+import { decodeFunctionData, parseAbi } from 'viem';
+import type { SessionPrincipal } from '../auth/auth.types.js';
+import type { TransferReceipt, VaultChain } from '../vault/vault-chain.js';
+import type { VaultService } from '../vault/vault.service.js';
 import { PayrollEnvelopeEncryption } from './payroll-crypto.js';
 import { PayrollService } from './payroll.service.js';
 import type {
@@ -22,13 +24,30 @@ const lineTwo = '77777777-7777-4777-8777-777777777777';
 const payoutRunId = '88888888-8888-4888-8888-888888888888';
 const payoutItemOne = '99999999-9999-4999-8999-999999999999';
 const payoutItemTwo = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const transactionOne = '11111111111111111111111111111111111111111111';
-const transactionTwo = '22222222222222222222222222222222222222222222';
+const transactionOne = `0x${'1'.repeat(64)}`;
+const transactionTwo = `0x${'2'.repeat(64)}`;
+const chainId = 11142220;
+const token = `0x${'7'.repeat(40)}` as const;
+const celoAsset = `eip155:${chainId}:erc20:${token}`;
+const signer = `0x${'a'.repeat(40)}` as const;
+const ada = '0x00000000000000000000000000000000000000ad';
+const lin = '0x0000000000000000000000000000000000000011';
+const employer: SessionPrincipal = {
+  sessionId: 'session-1',
+  userId: actorUserId,
+  expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+  email: null,
+  wallets: [{ network: 'eip155', accountId: signer }],
+  memberships: [{ organizationId, role: 'OWNER' }],
+};
+const transferAbi = parseAbi([
+  'function transfer(address to, uint256 amount) returns (bool)',
+]);
 const encryptionKey = Buffer.alloc(32, 9).toString('base64');
 const csv = [
   'employee_code,user_id,legal_name,address,payout_account,gross_amount_atomic',
-  `EMP-001,${userOne},Ada Example,Synthetic One,ada.testnet,1000000`,
-  `EMP-002,${userTwo},Lin Example,Synthetic Two,lin.testnet,3000000`,
+  `EMP-001,${userOne},Ada Example,Synthetic One,${ada},1000000`,
+  `EMP-002,${userTwo},Lin Example,Synthetic Two,${lin},3000000`,
 ].join('\n');
 
 function createStore() {
@@ -133,7 +152,12 @@ function createStore() {
         !item ||
         (item.transactionHash &&
           item.transactionHash !== input.transactionHash) ||
-        (!item.transactionHash && item.status !== 'PREPARED')
+        (!item.transactionHash && item.status !== 'PREPARED') ||
+        // Mirrors the unique index on PayrollPayoutItem.transactionHash.
+        payoutRun.items.some(
+          ({ id, transactionHash }) =>
+            id !== item.id && transactionHash === input.transactionHash,
+        )
       ) {
         return null;
       }
@@ -226,7 +250,12 @@ function fixture(
     ...(options.payoutEnabled
       ? {
           LIVE_TRANSFERS_ENABLED: 'true',
-          NEAR_TESTNET_TRANSFERS_ENABLED: 'true',
+          CELO_VAULT_ENABLED: 'true',
+          CELO_RPC_URL: 'https://forno.celo-sepolia.celo-testnet.org',
+          CELO_CHAIN_ID: String(chainId),
+          CELO_VAULT_FACTORY: `0x${'f'.repeat(40)}`,
+          CELO_USDC_ADDRESS: token,
+          VAULT_AGENT_PRIVATE_KEY: `0x${'1'.repeat(64)}`,
           FEATURE_PAYROLL_BATCH_PAYOUT: 'true',
         }
       : {}),
@@ -242,30 +271,35 @@ function fixture(
   const verifier = options.verifier ?? {
     verify: vi.fn().mockReturnValue(false),
   };
-  const transfers = {
-    walletTransaction: vi.fn(async (instruction) => ({
-      network: 'testnet',
-      signerAccountId: instruction.signerAccountId,
-      receiverId: instruction.receiverAccountId,
-      actions: [{ type: 'Transfer', amountAtomic: instruction.amountAtomic }],
-    })),
-    verifyAndClaim: vi.fn(async (instruction) => ({
-      ...instruction,
-      provider: 'near-testnet',
-      evidenceDigest: 'e'.repeat(64),
-      verifiedAt: '2026-11-09T12:00:00.000Z',
-    })),
+  const assets = new AssetRegistry();
+  const vaults = {
+    ensureAsset: vi.fn(async () =>
+      assets.registerCeloToken({
+        chainId,
+        address: token,
+        symbol: 'USDC',
+        decimals: 6,
+        mainnet: false,
+      }),
+    ),
+  };
+  // Each hash maps to the receipt the chain returns for it; finalized up to block 100.
+  const receipts = new Map<string, TransferReceipt>();
+  const chain = {
+    transferReceipt: vi.fn(async (hash: string) => receipts.get(hash) ?? null),
+    finalizedBlock: vi.fn(async () => 100n),
   };
   const service = new PayrollService(
     store,
     analyzer,
     verifier,
     new PayrollEnvelopeEncryption(environment),
-    new AssetRegistry(),
+    assets,
     environment,
-    transfers as unknown as NearTestnetTransferAdapter,
+    vaults as unknown as VaultService,
+    chain as unknown as VaultChain,
   );
-  return { service, store, analyzer, verifier, transfers };
+  return { service, store, analyzer, verifier, vaults, chain, receipts };
 }
 
 async function imported(
@@ -328,7 +362,7 @@ describe('PayrollService', () => {
       ]),
     ]).toString('utf8');
     expect(bytes).not.toContain('Ada Example');
-    expect(bytes).not.toContain('ada.testnet');
+    expect(bytes).not.toContain(ada);
     expect(stored.lines[0]!.lineDigest).toMatch(/^[0-9a-f]{64}$/);
   });
 
@@ -494,7 +528,7 @@ describe('PayrollService', () => {
     const test = fixture();
     const batch = await imported(test);
     expect(JSON.stringify(batch)).not.toContain('Ada Example');
-    expect(JSON.stringify(batch)).not.toContain('ada.testnet');
+    expect(JSON.stringify(batch)).not.toContain(ada);
     await test.service.analyze(
       organizationId,
       batchId,
@@ -506,84 +540,64 @@ describe('PayrollService', () => {
     ).not.toContain('Ada Example');
   });
 
-  it('T-PAY-04/T-PRV-09 prepares one idempotent wallet transaction per approved line', async () => {
+  it('T-PAY-04/T-PRV-09 prepares one unsigned token transfer per approved line', async () => {
     const test = fixture({ payoutEnabled: true });
-    const batch = await imported(test, 'near:testnet:native');
-    await test.service.approve(
-      organizationId,
-      batchId,
-      actorUserId,
-      batch.manifestDigest,
-      1,
-    );
-    const result = await test.service.preparePayout(
-      organizationId,
-      batchId,
-      actorUserId,
-      'payer.testnet',
-      'payroll-2026-10-v1',
-    );
+    const batch = await approvedCeloBatch(test);
+    const result = await prepare(test);
     expect(result).toMatchObject({
       status: 'PREPARED',
       approvedManifestDigest: batch.manifestDigest,
       items: [
-        { payrollLineId: lineOne, transaction: { receiverId: 'ada.testnet' } },
-        { payrollLineId: lineTwo, transaction: { receiverId: 'lin.testnet' } },
+        { payrollLineId: lineOne, transaction: { chainId, to: token } },
+        { payrollLineId: lineTwo, transaction: { chainId, to: token } },
       ],
     });
+    // The wallet signs exactly transfer(employee, net amount) on the payroll token.
+    expect(
+      result.items.map(
+        ({ transaction }) =>
+          decodeFunctionData({ abi: transferAbi, data: transaction!.data })
+            .args,
+      ),
+    ).toEqual([
+      [expect.stringMatching(new RegExp(ada, 'i')), 1_000_000n],
+      [expect.stringMatching(new RegExp(lin, 'i')), 3_000_000n],
+    ]);
     expect(test.store.createPayoutRun).toHaveBeenCalledTimes(1);
+    // The same key with another signer is a different spend, not a retry.
     await expect(
       test.service.preparePayout(
         organizationId,
         batchId,
-        actorUserId,
-        'other.testnet',
+        {
+          ...employer,
+          wallets: [{ network: 'eip155', accountId: `0x${'b'.repeat(40)}` }],
+        },
+        `0x${'b'.repeat(40)}`,
         'payroll-2026-10-v1',
       ),
     ).rejects.toMatchObject({ code: 'PAYROLL_PAYOUT_CONFLICT' });
   });
 
-  it('T-PAY-10/T-PAY-11 settles only after every exact transfer is verified', async () => {
+  it('prepares only for a signer wallet held by the session', async () => {
     const test = fixture({ payoutEnabled: true });
-    const batch = await imported(test, 'near:testnet:native');
-    await test.service.approve(
-      organizationId,
-      batchId,
-      actorUserId,
-      batch.manifestDigest,
-      1,
-    );
-    await test.service.preparePayout(
-      organizationId,
-      batchId,
-      actorUserId,
-      'payer.testnet',
-      'payroll-2026-10-v1',
-    );
+    await approvedCeloBatch(test);
+    // Naming someone else's wallet would make the browser ask a wallet it cannot use.
     await expect(
-      test.service.reconcilePayoutItem(
+      test.service.preparePayout(
         organizationId,
         batchId,
-        payoutItemOne,
-        actorUserId,
-        transactionOne,
+        employer,
+        `0x${'b'.repeat(40)}`,
+        'payroll-2026-10-v1',
       ),
-    ).resolves.toMatchObject({ status: 'PROCESSING' });
-    await expect(
-      test.service.reconcilePayoutItem(
-        organizationId,
-        batchId,
-        payoutItemTwo,
-        actorUserId,
-        transactionTwo,
-      ),
-    ).resolves.toMatchObject({ status: 'SETTLED' });
-    expect(test.transfers.verifyAndClaim).toHaveBeenCalledTimes(2);
+    ).rejects.toMatchObject({ code: 'PAYROLL_ACCESS_DENIED' });
+    expect(test.store.createPayoutRun).not.toHaveBeenCalled();
   });
 
-  it('T-PAY-07/T-PAY-10 retains uncertain evidence and never offers a replacement spend', async () => {
+  it('refuses payout for a non-Celo payroll asset', async () => {
     const test = fixture({ payoutEnabled: true });
-    const batch = await imported(test, 'near:testnet:native');
+    const batch = await imported(test, 'mock:base:usdc');
     await test.service.approve(
       organizationId,
       batchId,
@@ -591,66 +605,121 @@ describe('PayrollService', () => {
       batch.manifestDigest,
       1,
     );
-    await test.service.preparePayout(
-      organizationId,
-      batchId,
-      actorUserId,
-      'payer.testnet',
-      'payroll-2026-10-v1',
-    );
-    await expect(
-      test.service.reconcilePayoutItem(
-        organizationId,
-        batchId,
-        payoutItemOne,
-        actorUserId,
-        'not-a-transaction-hash',
-      ),
-    ).rejects.toBeInstanceOf(Error);
-    expect(test.store.claimPayoutTransaction).not.toHaveBeenCalled();
-    test.transfers.verifyAndClaim.mockRejectedValueOnce(
-      new ProviderAdapterError('PROVIDER_UNAVAILABLE', 'RPC timeout'),
-    );
+    await expect(prepare(test)).rejects.toMatchObject({
+      code: 'PAYROLL_PAYOUT_NOT_READY',
+    });
+  });
 
+  it('T-PAY-10/T-PAY-11 settles only after every exact transfer is finalized', async () => {
+    const test = fixture({ payoutEnabled: true });
+    await approvedCeloBatch(test);
+    await prepare(test);
+    test.receipts.set(transactionOne, paid(ada, 1_000_000n));
+    test.receipts.set(transactionTwo, paid(lin, 3_000_000n, 101n));
     await expect(
-      test.service.reconcilePayoutItem(
-        organizationId,
-        batchId,
-        payoutItemOne,
-        actorUserId,
-        transactionOne,
-      ),
-    ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+      reconcile(test, payoutItemOne, transactionOne),
+    ).resolves.toMatchObject({
+      status: 'PROCESSING',
+      items: [{ status: 'VERIFIED' }, { status: 'PREPARED' }],
+    });
+    // Block 101 is not finalized yet: recorded, not settled.
+    await expect(
+      reconcile(test, payoutItemTwo, transactionTwo),
+    ).resolves.toMatchObject({
+      status: 'PROCESSING',
+      items: [
+        { status: 'VERIFIED' },
+        { status: 'RECONCILING', transaction: null },
+      ],
+    });
+    test.chain.finalizedBlock.mockResolvedValue(101n);
+    await expect(
+      reconcile(test, payoutItemTwo, transactionTwo),
+    ).resolves.toMatchObject({
+      status: 'SETTLED',
+    });
+  });
 
-    const retained = await test.service.preparePayout(
-      organizationId,
-      batchId,
-      actorUserId,
-      'payer.testnet',
-      'payroll-2026-10-v1',
-    );
+  it('rejects a transfer to the wrong employee and keeps the hash bound', async () => {
+    const test = fixture({ payoutEnabled: true });
+    await approvedCeloBatch(test);
+    await prepare(test);
+    test.receipts.set(transactionOne, paid(lin, 1_000_000n));
+    await expect(
+      reconcile(test, payoutItemOne, transactionOne),
+    ).rejects.toMatchObject({ code: 'PAYROLL_PAYOUT_CONFLICT' });
+    // The line is never offered for signing again, so it cannot be paid twice.
+    const retained = await prepare(test);
     expect(retained.items[0]).toMatchObject({
       status: 'RECONCILING',
       transactionHash: transactionOne,
       transaction: null,
     });
+  });
+
+  it('T-PAY-07/T-PAY-10 rejects malformed and reused hashes', async () => {
+    const test = fixture({ payoutEnabled: true });
+    await approvedCeloBatch(test);
+    await prepare(test);
     await expect(
-      test.service.reconcilePayoutItem(
-        organizationId,
-        batchId,
-        payoutItemOne,
-        actorUserId,
-        transactionTwo,
-      ),
+      reconcile(test, payoutItemOne, 'not-a-transaction-hash'),
+    ).rejects.toBeInstanceOf(Error);
+    expect(test.store.claimPayoutTransaction).not.toHaveBeenCalled();
+    test.receipts.set(transactionOne, paid(ada, 1_000_000n));
+    await reconcile(test, payoutItemOne, transactionOne);
+    // One transaction cannot pay two lines.
+    await expect(
+      reconcile(test, payoutItemTwo, transactionOne),
     ).rejects.toMatchObject({ code: 'PAYROLL_PAYOUT_CONFLICT' });
+    // A verified line keeps its original evidence.
     await expect(
-      test.service.reconcilePayoutItem(
-        organizationId,
-        batchId,
-        payoutItemOne,
-        actorUserId,
-        transactionOne,
-      ),
-    ).resolves.toMatchObject({ status: 'PROCESSING' });
+      reconcile(test, payoutItemOne, transactionTwo),
+    ).rejects.toMatchObject({ code: 'PAYROLL_PAYOUT_CONFLICT' });
   });
 });
+
+async function approvedCeloBatch(test: ReturnType<typeof fixture>) {
+  const batch = await imported(test, celoAsset);
+  await test.service.approve(
+    organizationId,
+    batchId,
+    actorUserId,
+    batch.manifestDigest,
+    1,
+  );
+  return batch;
+}
+
+function prepare(test: ReturnType<typeof fixture>) {
+  return test.service.preparePayout(
+    organizationId,
+    batchId,
+    employer,
+    signer,
+    'payroll-2026-10-v1',
+  );
+}
+
+function reconcile(
+  test: ReturnType<typeof fixture>,
+  itemId: string,
+  hash: string,
+) {
+  return test.service.reconcilePayoutItem(
+    organizationId,
+    batchId,
+    itemId,
+    actorUserId,
+    hash,
+  );
+}
+
+function paid(to: string, value: bigint, blockNumber = 100n): TransferReceipt {
+  return {
+    status: 'success',
+    blockNumber,
+    from: signer,
+    to: token,
+    logs: [{ address: token, from: signer, to: to as `0x${string}`, value }],
+  };
+}

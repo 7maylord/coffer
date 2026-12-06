@@ -143,7 +143,7 @@ describe('J-05 private payroll API (e2e)', () => {
         batchCapAtomic: '5000000',
         csv: [
           'employee_code,user_id,legal_name,address,payout_account,gross_amount_atomic',
-          `EMP-${suffix},${employeeUserId},Synthetic Person,Synthetic Address,employee.testnet,1000000`,
+          `EMP-${suffix},${employeeUserId},Synthetic Person,Synthetic Address,0x00000000000000000000000000000000000000e1,1000000`,
         ].join('\n'),
       })
       .expect(201);

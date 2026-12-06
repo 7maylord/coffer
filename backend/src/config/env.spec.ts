@@ -94,14 +94,24 @@ describe('environment safety', () => {
     });
   });
 
-  it('allows payroll payout only with both live and testnet transfer gates', () => {
-    expect(
-      parseEnvironment({
-        LIVE_TRANSFERS_ENABLED: 'true',
-        NEAR_TESTNET_TRANSFERS_ENABLED: 'true',
-        FEATURE_PAYROLL_BATCH_PAYOUT: 'true',
-      }),
-    ).toMatchObject({ FEATURE_PAYROLL_BATCH_PAYOUT: true });
+  it('allows payroll payout only with the live Celo vault config on Celo Sepolia', () => {
+    const celo = {
+      LIVE_TRANSFERS_ENABLED: 'true',
+      CELO_VAULT_ENABLED: 'true',
+      CELO_RPC_URL: 'https://forno.celo-sepolia.celo-testnet.org',
+      CELO_CHAIN_ID: '11142220',
+      CELO_VAULT_FACTORY: `0x${'f'.repeat(40)}`,
+      CELO_USDC_ADDRESS: `0x${'7'.repeat(40)}`,
+      VAULT_AGENT_PRIVATE_KEY: `0x${'1'.repeat(64)}`,
+      FEATURE_PAYROLL_BATCH_PAYOUT: 'true',
+    };
+    expect(parseEnvironment(celo)).toMatchObject({
+      FEATURE_PAYROLL_BATCH_PAYOUT: true,
+    });
+    // Real money: mainnet payroll waits for an explicit decision (ADR-0022).
+    expect(() => parseEnvironment({ ...celo, CELO_CHAIN_ID: '42220' })).toThrow(
+      'FEATURE_PAYROLL_BATCH_PAYOUT',
+    );
   });
 
   it('pins Tidepool to its public origin and keeps wet quotes explicitly gated', () => {

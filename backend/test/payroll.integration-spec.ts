@@ -9,8 +9,8 @@ import type {
   PrivatePayrollAnalyzer,
 } from '../src/payroll/payroll.types.js';
 import { AssetRegistry } from '../src/treasury/asset-registry.js';
-import { NearTestnetTransferAdapter } from '../src/settlement/near-testnet-transfer.adapter.js';
-import { ProviderAdapterError } from '../src/settlement/provider-adapter.types.js';
+import type { TransferReceipt, VaultChain } from '../src/vault/vault-chain.js';
+import type { VaultService } from '../src/vault/vault.service.js';
 
 const databaseUrl = process.env.DATABASE_URL;
 const describeDatabase = databaseUrl ? describe : describe.skip;
@@ -38,7 +38,8 @@ describeDatabase('private payroll persistence invariants', () => {
     new PayrollEnvelopeEncryption(environment),
     new AssetRegistry(),
     environment,
-    {} as NearTestnetTransferAdapter,
+    {} as VaultService,
+    null,
   );
   let organizationId: string;
   let otherOrganizationId: string;
@@ -112,7 +113,7 @@ describeDatabase('private payroll persistence invariants', () => {
         batchCapAtomic: '5000000',
         csv: [
           'employee_code,user_id,legal_name,address,payout_account,gross_amount_atomic',
-          `EMP-001,${employeeUserId},Secret Legal Name,Secret Address,secret.testnet,1000000`,
+          `EMP-001,${employeeUserId},Secret Legal Name,Secret Address,0x5ec4e7000000000000000000000000000000beef,1000000`,
         ].join('\n'),
       },
     );
@@ -182,60 +183,77 @@ describeDatabase('private payroll persistence invariants', () => {
   });
 
   it('T-PAY-07/T-PAY-10 durably rechecks only the originally submitted payout hash', async () => {
+    const chainId = 11142220;
+    const token = `0x${'7'.repeat(40)}` as const;
+    const signer =
+      `0x${randomUUID().replaceAll('-', '').padEnd(40, '0')}` as const;
+    const employee = `0x${'e'.repeat(40)}` as const;
     const payoutEnvironment = parseEnvironment({
       DATABASE_URL: databaseUrl,
       ENCRYPTION_KEY_BASE64: Buffer.alloc(32, 11).toString('base64'),
       ENCRYPTION_KEY_VERSION: 'integration-key-v1',
       LIVE_TRANSFERS_ENABLED: 'true',
-      NEAR_TESTNET_TRANSFERS_ENABLED: 'true',
+      CELO_VAULT_ENABLED: 'true',
+      CELO_RPC_URL: 'https://forno.celo-sepolia.celo-testnet.org',
+      CELO_CHAIN_ID: String(chainId),
+      CELO_VAULT_FACTORY: `0x${'f'.repeat(40)}`,
+      CELO_USDC_ADDRESS: token,
+      VAULT_AGENT_PRIVATE_KEY: `0x${'1'.repeat(64)}`,
       FEATURE_PAYROLL_BATCH_PAYOUT: 'true',
     });
-    const transactionHash = randomUUID()
-      .replaceAll('-', '')
-      .replaceAll('0', '1')
-      .padEnd(43, '1');
-    const verifyAndClaim = vi
-      .fn()
-      .mockRejectedValueOnce(
-        new ProviderAdapterError('PROVIDER_UNAVAILABLE', 'RPC timeout'),
-      )
-      .mockImplementation(async (instruction) => ({
-        ...instruction,
-        provider: 'near-testnet',
-        evidenceDigest: 'e'.repeat(64),
-        verifiedAt: '2026-11-14T00:00:00.000Z',
-      }));
+    const transactionHash = `0x${randomUUID().replaceAll('-', '').padEnd(64, '1')}`;
+    const assets = new AssetRegistry();
+    const vaults = {
+      ensureAsset: vi.fn(async () =>
+        assets.registerCeloToken({
+          chainId,
+          address: token,
+          symbol: 'USDC',
+          decimals: 6,
+          mainnet: false,
+        }),
+      ),
+    };
+    const receipt: TransferReceipt = {
+      status: 'success',
+      blockNumber: 50n,
+      from: signer,
+      to: token,
+      logs: [{ address: token, from: signer, to: employee, value: 1_000_000n }],
+    };
+    const chain = {
+      transferReceipt: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('RPC timeout'))
+        .mockResolvedValue(receipt),
+      finalizedBlock: vi
+        .fn()
+        .mockResolvedValueOnce(49n)
+        .mockResolvedValueOnce(49n)
+        .mockResolvedValue(50n),
+    };
     const payoutService = new PayrollService(
       store,
       unavailable,
       verifier,
       new PayrollEnvelopeEncryption(payoutEnvironment),
-      new AssetRegistry(),
+      assets,
       payoutEnvironment,
-      {
-        walletTransaction: vi.fn(async (instruction) => ({
-          network: 'testnet',
-          signerAccountId: instruction.signerAccountId,
-          receiverId: instruction.receiverAccountId,
-          actions: [
-            { type: 'Transfer', amountAtomic: instruction.amountAtomic },
-          ],
-        })),
-        verifyAndClaim,
-      } as unknown as NearTestnetTransferAdapter,
+      vaults as unknown as VaultService,
+      chain as unknown as VaultChain,
     );
     const payoutBatch = await payoutService.importSynthetic(
       organizationId,
       financeUserId,
       {
         reference: `SYNTHETIC-PAYOUT-${randomUUID()}`,
-        assetId: 'near:testnet:native',
+        assetId: `eip155:${chainId}:erc20:${token}`,
         synthetic: true,
         perEmployeeCapAtomic: '5000000',
         batchCapAtomic: '5000000',
         csv: [
           'employee_code,user_id,legal_name,address,payout_account,gross_amount_atomic',
-          `EMP-001,${employeeUserId},Synthetic Person,Synthetic Address,employee.testnet,1000000`,
+          `EMP-001,${employeeUserId},Synthetic Person,Synthetic Address,${employee},1000000`,
         ].join('\n'),
       },
     );
@@ -249,45 +267,44 @@ describeDatabase('private payroll persistence invariants', () => {
     const prepared = await payoutService.preparePayout(
       organizationId,
       payoutBatch.id,
-      financeUserId,
-      'payer.testnet',
+      {
+        sessionId: 'session-finance',
+        userId: financeUserId,
+        expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+        email: null,
+        wallets: [{ network: 'eip155', accountId: signer }],
+        memberships: [{ organizationId, role: 'OWNER' }],
+      },
+      signer,
       `payroll:${payoutBatch.id}:v2`,
     );
     const itemId = prepared.items[0]!.id;
-
-    await expect(
+    const reconcile = (hash: string) =>
       payoutService.reconcilePayoutItem(
         organizationId,
         payoutBatch.id,
         itemId,
         financeUserId,
-        transactionHash,
-      ),
-    ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
-    await expect(
-      prisma.payrollPayoutItem.findUniqueOrThrow({ where: { id: itemId } }),
-    ).resolves.toMatchObject({
-      status: 'RECONCILING',
-      transactionHash,
+        hash,
+      );
+
+    // RPC down: the hash is still bound, so the line is never offered again.
+    await expect(reconcile(transactionHash)).rejects.toMatchObject({
+      code: 'PROVIDER_UNAVAILABLE',
     });
     await expect(
-      payoutService.reconcilePayoutItem(
-        organizationId,
-        payoutBatch.id,
-        itemId,
-        financeUserId,
-        '2'.repeat(43),
-      ),
-    ).rejects.toMatchObject({ code: 'PAYROLL_PAYOUT_CONFLICT' });
-    expect(verifyAndClaim).toHaveBeenCalledTimes(1);
-    await expect(
-      payoutService.reconcilePayoutItem(
-        organizationId,
-        payoutBatch.id,
-        itemId,
-        financeUserId,
-        transactionHash,
-      ),
-    ).resolves.toMatchObject({ status: 'SETTLED' });
+      prisma.payrollPayoutItem.findUniqueOrThrow({ where: { id: itemId } }),
+    ).resolves.toMatchObject({ status: 'RECONCILING', transactionHash });
+    await expect(reconcile(`0x${'2'.repeat(64)}`)).rejects.toMatchObject({
+      code: 'PAYROLL_PAYOUT_CONFLICT',
+    });
+    // Mined but not finalized: pending, not settled.
+    await expect(reconcile(transactionHash)).resolves.toMatchObject({
+      status: 'PROCESSING',
+      items: [{ status: 'RECONCILING' }],
+    });
+    await expect(reconcile(transactionHash)).resolves.toMatchObject({
+      status: 'SETTLED',
+    });
   });
 });

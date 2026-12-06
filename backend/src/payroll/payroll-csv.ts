@@ -12,6 +12,8 @@ const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const atomic = /^(?:0|[1-9][0-9]{0,77})$/;
 const employeeCode = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+// Payouts are Celo token transfers (ADR-0022).
+const evmAddress = /^0x[0-9a-fA-F]{40}$/;
 
 export function parseSyntheticPayrollCsv(csv: string): ParsedPayrollRow[] {
   if (Buffer.byteLength(csv, 'utf8') > 256_000 || csv.includes('\0')) {
@@ -43,7 +45,7 @@ export function parseSyntheticPayrollCsv(csv: string): ParsedPayrollRow[] {
       !atomic.test(gross) ||
       !safeText(legalName, 120) ||
       !safeText(address, 300) ||
-      !safeText(payoutAccount, 200) ||
+      !evmAddress.test(payoutAccount) ||
       seenCodes.has(code) ||
       seenUsers.has(userId)
     ) {
@@ -56,7 +58,7 @@ export function parseSyntheticPayrollCsv(csv: string): ParsedPayrollRow[] {
       userId,
       legalName,
       address,
-      payoutAccount,
+      payoutAccount: payoutAccount.toLowerCase(),
       grossAmountAtomic: gross,
     };
   });

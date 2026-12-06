@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
 import { TreasuryModule } from '../treasury/treasury.module.js';
-import { SettlementModule } from '../settlement/settlement.module.js';
+import { VaultModule } from '../vault/vault.module.js';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
 import { PayrollController, PayslipController } from './payroll.controller.js';
 import { PayrollEnvelopeEncryption } from './payroll-crypto.js';
@@ -23,7 +23,7 @@ import {
 } from './payroll.types.js';
 
 @Module({
-  imports: [AuthModule, TreasuryModule, SettlementModule],
+  imports: [AuthModule, TreasuryModule, VaultModule],
   controllers: [PayrollController, PayslipController],
   providers: [
     PayrollService,

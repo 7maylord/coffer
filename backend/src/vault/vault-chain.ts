@@ -160,6 +160,8 @@ export interface VaultChain {
     holder: Address,
     blockNumber: bigint,
   ): Promise<bigint>;
+  /** Any tx's receipt with every ERC-20 Transfer log in it; null if not mined. */
+  transferReceipt(hash: Hex): Promise<TransferReceipt | null>;
   /** Token transfers into or out of `holder` in [fromBlock, toBlock], in chain order. */
   tokenTransfers(
     token: Address,
@@ -176,6 +178,14 @@ export interface TokenTransfer {
   from: Address;
   to: Address;
   value: bigint;
+}
+
+export interface TransferReceipt {
+  status: 'success' | 'reverted';
+  blockNumber: bigint;
+  from: Address;
+  to: Address | null;
+  logs: Array<{ address: Address; from: Address; to: Address; value: bigint }>;
 }
 
 export const VAULT_CHAIN = Symbol('VAULT_CHAIN');
@@ -426,6 +436,45 @@ export class ViemVaultChain implements VaultChain {
       args: [holder],
       blockNumber,
     });
+  }
+
+  async transferReceipt(hash: Hex): Promise<TransferReceipt | null> {
+    try {
+      const receipt = await this.client.getTransactionReceipt({ hash });
+      return {
+        status: receipt.status,
+        blockNumber: receipt.blockNumber,
+        from: lower(receipt.from),
+        to: receipt.to ? lower(receipt.to) : null,
+        logs: receipt.logs.flatMap((log) => {
+          try {
+            const event = decodeEventLog({
+              abi: erc20Abi,
+              data: log.data,
+              topics: log.topics,
+            });
+            if (event.eventName !== 'Transfer') return [];
+            return [
+              {
+                address: lower(log.address),
+                from: lower(event.args.from),
+                to: lower(event.args.to),
+                value: event.args.value,
+              },
+            ];
+          } catch {
+            return [];
+          }
+        }),
+      };
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.name === 'TransactionReceiptNotFoundError'
+      )
+        return null;
+      throw error;
+    }
   }
 
   async tokenTransfers(
