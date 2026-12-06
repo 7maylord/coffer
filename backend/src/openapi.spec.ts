@@ -72,9 +72,6 @@ describe('generated OpenAPI', () => {
       '/v1/orgs/{orgId}/payroll/imports',
       '/v1/orgs/{orgId}/policies',
       '/v1/orgs/{orgId}/policies/active',
-      '/v1/orgs/{orgId}/policy-contract/binding',
-      '/v1/orgs/{orgId}/policy-contract/deployment',
-      '/v1/orgs/{orgId}/policy-contract/deployment-preview',
       '/v1/orgs/{orgId}/proposals',
       '/v1/orgs/{orgId}/proposals/{proposalId}',
       '/v1/orgs/{orgId}/proposals/{proposalId}/approvals',
@@ -121,12 +118,6 @@ describe('generated OpenAPI', () => {
       document.paths['/v1/orgs/{orgId}/proposals/{proposalId}/verify']?.post
         ?.operationId,
     ).toBe('Policy.verify');
-    expect(
-      JSON.stringify(
-        document.paths['/v1/orgs/{orgId}/policy-contract/deployment']?.get
-          ?.responses,
-      ),
-    ).toContain('deploymentStatus');
   });
 
   it('models exact atomic amounts as decimal strings and safe defaults', () => {

@@ -542,7 +542,7 @@ export class AutomationService {
     principal: SessionPrincipal,
     organizationId: string,
     purchaseId: string,
-    nearAccountId: string,
+    walletAddress: string,
   ) {
     const purchase = await this.purchase(organizationId, purchaseId);
     if (
@@ -558,7 +558,7 @@ export class AutomationService {
       principal,
       organizationId,
       purchase.financialProposalId,
-      nearAccountId,
+      walletAddress,
     );
   }
 

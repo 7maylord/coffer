@@ -7,7 +7,6 @@ import {
 import type { SessionPrincipal } from '../auth/auth.types.js';
 import { PolicyController } from './policy.controller.js';
 import type { PolicyService } from './policy.service.js';
-import type { PolicyFactoryService } from './policy-factory.service.js';
 
 describe('PolicyController', () => {
   const service = {
@@ -19,18 +18,13 @@ describe('PolicyController', () => {
     approve: vi.fn(),
     verifyForExecution: vi.fn(),
   } as unknown as PolicyService;
-  const factory = {
-    prepare: vi.fn(),
-    previewSponsoredCall: vi.fn(),
-    bind: vi.fn(),
-  } as unknown as PolicyFactoryService;
-  const controller = new PolicyController(service, factory);
+  const controller = new PolicyController(service);
   const principal: SessionPrincipal = {
     sessionId: 'session-id',
     userId: 'user-id',
     expiresAt: new Date(),
     email: null,
-    wallets: [{ network: 'testnet', accountId: 'user.testnet' }],
+    wallets: [{ network: 'eip155', accountId: '0x' + 'ab'.repeat(20) }],
     memberships: [{ organizationId: 'org-id', role: 'OWNER' }],
   };
   const request = { [AUTH_PRINCIPAL]: principal } as AuthenticatedRequest;
@@ -106,13 +100,14 @@ describe('PolicyController', () => {
       status: 'PENDING',
     } as never);
     await controller.approve(request, 'org-id', 'proposal-id', {
-      nearAccountId: 'user.testnet',
+      walletAddress: '0x' + 'AB'.repeat(20),
     });
     expect(service.approve).toHaveBeenCalledWith(
       principal,
       'org-id',
       'proposal-id',
-      'user.testnet',
+      // Checksummed input is lowercased to match the stored session wallet.
+      '0x' + 'ab'.repeat(20),
     );
     vi.mocked(service.verifyForExecution).mockResolvedValueOnce({
       executable: true,
@@ -125,26 +120,7 @@ describe('PolicyController', () => {
     );
     expect(() =>
       controller.approve(request, 'org-id', 'proposal-id', {
-        nearAccountId: '../attacker',
-      }),
-    ).toThrow(BadRequestException);
-  });
-
-  it('validates the sponsor preview and passes the authenticated owner', async () => {
-    const selection = {
-      controller: 'user.testnet',
-      approvers: ['user.testnet', 'other.testnet'],
-    };
-    await controller.deploymentPreview(request, 'org-id', selection);
-    expect(factory.previewSponsoredCall).toHaveBeenCalledWith(
-      principal,
-      'org-id',
-      selection,
-    );
-    expect(() =>
-      controller.deploymentPreview(request, 'org-id', {
-        ...selection,
-        approvers: ['../bad'],
+        walletAddress: 'user.testnet',
       }),
     ).toThrow(BadRequestException);
   });

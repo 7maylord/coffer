@@ -90,7 +90,12 @@ const offerRequestSchema = z
   .strict();
 const purchaseRequestSchema = z.object({ offerId: z.string().uuid() }).strict();
 const approvalSchema = z
-  .object({ nearAccountId: z.string().trim().min(2).max(64) })
+  .object({
+    walletAddress: z
+      .string()
+      .regex(/^0x[0-9a-fA-F]{40}$/)
+      .transform((value) => value.toLowerCase()),
+  })
   .strict();
 const atomicProperty = {
   type: 'string' as const,
@@ -433,8 +438,10 @@ export class AutomationController {
     schema: {
       type: 'object',
       additionalProperties: false,
-      required: ['nearAccountId'],
-      properties: { nearAccountId: { type: 'string' } },
+      required: ['walletAddress'],
+      properties: {
+        walletAddress: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' },
+      },
     },
   })
   @ApiOperation({ summary: 'Approve the exact policy-bound purchase revision' })
@@ -450,7 +457,7 @@ export class AutomationController {
         requestPrincipal(request),
         organizationId,
         purchaseId,
-        approvalSchema.parse(body).nearAccountId,
+        approvalSchema.parse(body).walletAddress,
       ),
     );
   }

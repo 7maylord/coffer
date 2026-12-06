@@ -4,14 +4,8 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
-import { parseEnvironment } from '../config/env.js';
 import type { SessionPrincipal } from '../auth/auth.types.js';
-import {
-  NearPolicyContractVerifier,
-  type NearFinalViewClient,
-} from './near-policy-contract.js';
 import { DeterministicPolicyEngine } from './policy-engine.js';
 import { PolicyService } from './policy.service.js';
 import { PolicyConflictError } from './policy.types.js';
@@ -63,12 +57,13 @@ const material = {
   operation: 'transfer',
   environment: 'testnet',
 };
+const approverWallet = '0x' + 'ab'.repeat(20);
 const principal: SessionPrincipal = {
   sessionId: 'session-id',
   userId: 'approver-id',
   expiresAt: new Date('2099-01-01T00:00:00.000Z'),
   email: null,
-  wallets: [{ network: 'testnet', accountId: 'approver.testnet' }],
+  wallets: [{ network: 'eip155', accountId: approverWallet }],
   memberships: [{ organizationId: 'org-id', role: 'APPROVER' }],
 };
 
@@ -76,7 +71,6 @@ describe('PolicyService', () => {
   let records: ProposalRecord[];
   let store: PolicyStore;
   let service: PolicyService;
-  let verify: ReturnType<typeof vi.fn<NearPolicyContractVerifier['verify']>>;
 
   beforeEach(() => {
     records = [];
@@ -141,16 +135,13 @@ describe('PolicyService', () => {
             ...record.approvals,
             {
               approverUserId: principal.userId,
-              approverNearAccountId: 'approver.testnet',
+              approverWalletAddress: approverWallet,
               approvedInstructionDigest: record.instructionDigest,
               createdAt: now,
             },
           ],
         });
       }),
-      contractBinding: vi.fn().mockResolvedValue(null),
-      eligibleContractApprovers: vi.fn().mockResolvedValue([]),
-      bindVerifiedContract: vi.fn(),
       validApprovalUserIds: vi
         .fn()
         .mockImplementation(({ approvals }) =>
@@ -162,14 +153,7 @@ describe('PolicyService', () => {
           ),
         ),
     };
-    verify = vi.fn<NearPolicyContractVerifier['verify']>();
-    const verifier = new NearPolicyContractVerifier({
-      view: vi.fn(),
-      codeHash: vi.fn(),
-      accessKeys: vi.fn(),
-    } as NearFinalViewClient);
-    verifier.verify = verify;
-    service = new PolicyService(store, engine, verifier, parseEnvironment());
+    service = new PolicyService(store, engine);
   });
 
   it('normalizes and activates policies while rejecting invalid rule documents', async () => {
@@ -265,7 +249,7 @@ describe('PolicyService', () => {
         { ...principal, wallets: [] },
         'org-id',
         created.id,
-        'approver.testnet',
+        approverWallet,
         now,
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
@@ -274,14 +258,49 @@ describe('PolicyService', () => {
       version: 2,
     });
     await expect(
-      service.approve(principal, 'org-id', created.id, 'approver.testnet', now),
+      service.approve(principal, 'org-id', created.id, approverWallet, now),
     ).rejects.toThrow('stale');
+  });
+
+  it('approves only with an eip155 wallet held by the session', async () => {
+    const created = await service.create('owner-id', 'org-id', material, now);
+    // Someone else's address must not let this session approve.
+    await expect(
+      service.approve(
+        principal,
+        'org-id',
+        created.id,
+        '0x' + 'cd'.repeat(20),
+        now,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    // A same-string account on another network is not the session's EVM wallet.
+    await expect(
+      service.approve(
+        {
+          ...principal,
+          wallets: [{ network: 'testnet', accountId: approverWallet }],
+        },
+        'org-id',
+        created.id,
+        approverWallet,
+        now,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(store.addApproval).not.toHaveBeenCalled();
+    await service.approve(principal, 'org-id', created.id, approverWallet, now);
+    expect(store.addApproval).toHaveBeenCalledWith(
+      expect.objectContaining({
+        walletAddress: approverWallet,
+        network: 'eip155',
+      }),
+    );
   });
 
   it('re-evaluates policy before recording a verified-wallet approval', async () => {
     const created = await service.create('owner-id', 'org-id', material, now);
     await expect(
-      service.approve(principal, 'org-id', created.id, 'approver.testnet', now),
+      service.approve(principal, 'org-id', created.id, approverWallet, now),
     ).resolves.toMatchObject({ status: 'APPROVED' });
     expect(store.addApproval).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -291,14 +310,14 @@ describe('PolicyService', () => {
     );
   });
 
-  it('revalidates status, digest, policy, quorum, and optional contract state before execution', async () => {
+  it('revalidates status, digest, policy, quorum, and approver eligibility before execution', async () => {
     const created = await service.create('owner-id', 'org-id', material, now);
     records[0] = {
       ...created,
       status: 'APPROVED',
       approvals: [
-        approval('user-a', 'a.testnet', created.instructionDigest),
-        approval('user-b', 'b.testnet', created.instructionDigest),
+        approval('user-a', '0x' + 'a'.repeat(40), created.instructionDigest),
+        approval('user-b', '0x' + 'b'.repeat(40), created.instructionDigest),
       ],
     };
     await expect(
@@ -307,31 +326,9 @@ describe('PolicyService', () => {
       executable: true,
       verification: 'offchain',
     });
-    vi.mocked(store.contractBinding).mockResolvedValueOnce({
-      network: 'testnet',
-      contractAccountId: 'policy.testnet',
-      expectedCodeHash: 'code-hash',
-      organizationCommitment: created.organizationCommitment,
-      required: true,
-    });
-    verify.mockResolvedValueOnce({
-      contractAccountId: 'policy.testnet',
-      network: 'testnet',
-      blockHash: 'final',
-      blockHeight: 42,
-      codeHash: 'code-hash',
-      configurationVersion: '1',
-      approvalAccounts: ['a.testnet', 'b.testnet'],
-    });
-    await expect(
-      service.verifyForExecution('org-id', created.id, now),
-    ).resolves.toMatchObject({
-      verification: 'contract',
-      evidence: { blockHash: 'final' },
-    });
   });
 
-  it('T-PAY-03 fails closed on changed amount, invalid quorum, digest, and required RPC verification', async () => {
+  it('T-PAY-03 fails closed on changed amount, invalid quorum, and digest', async () => {
     const created = await service.create('owner-id', 'org-id', material, now);
     await expect(
       service.verifyForExecution('org-id', created.id, now),
@@ -339,7 +336,9 @@ describe('PolicyService', () => {
     records[0] = {
       ...created,
       status: 'APPROVED',
-      approvals: [approval('user-a', 'a.testnet', created.instructionDigest)],
+      approvals: [
+        approval('user-a', '0x' + 'a'.repeat(40), created.instructionDigest),
+      ],
     };
     await expect(
       service.verifyForExecution('org-id', created.id, now),
@@ -349,8 +348,8 @@ describe('PolicyService', () => {
       status: 'APPROVED',
       amountAtomic: '102',
       approvals: [
-        approval('user-a', 'a.testnet', created.instructionDigest),
-        approval('user-b', 'b.testnet', created.instructionDigest),
+        approval('user-a', '0x' + 'a'.repeat(40), created.instructionDigest),
+        approval('user-b', '0x' + 'b'.repeat(40), created.instructionDigest),
       ],
     };
     await expect(
@@ -359,40 +358,21 @@ describe('PolicyService', () => {
     records[0] = {
       ...records[0],
       approvals: [
-        approval('user-a', 'a.testnet', 'f'.repeat(64)),
-        approval('user-b', 'b.testnet', 'f'.repeat(64)),
+        approval('user-a', '0x' + 'a'.repeat(40), 'f'.repeat(64)),
+        approval('user-b', '0x' + 'b'.repeat(40), 'f'.repeat(64)),
       ],
       instructionDigest: 'f'.repeat(64),
     };
     await expect(
       service.verifyForExecution('org-id', created.id, now),
     ).rejects.toThrow('digest');
-    records[0] = {
-      ...created,
-      status: 'APPROVED',
-      approvals: [
-        approval('user-a', 'a.testnet', created.instructionDigest),
-        approval('user-b', 'b.testnet', created.instructionDigest),
-      ],
-    };
-    vi.mocked(store.contractBinding).mockResolvedValueOnce({
-      network: 'testnet',
-      contractAccountId: 'policy.testnet',
-      expectedCodeHash: 'code-hash',
-      organizationCommitment: created.organizationCommitment,
-      required: true,
-    });
-    verify.mockRejectedValueOnce(new Error('rpc timeout'));
-    await expect(
-      service.verifyForExecution('org-id', created.id, now),
-    ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });
 
 function approval(userId: string, accountId: string, digest: string) {
   return {
     approverUserId: userId,
-    approverNearAccountId: accountId,
+    approverWalletAddress: accountId,
     approvedInstructionDigest: digest,
     createdAt: now,
   };

@@ -1,10 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { MembershipRole, PrismaClient } from '@prisma/client';
 import { parseEnvironment } from '../src/config/env.js';
-import {
-  NearPolicyContractVerifier,
-  type NearFinalViewClient,
-} from '../src/policy/near-policy-contract.js';
 import { DeterministicPolicyEngine } from '../src/policy/policy-engine.js';
 import { PolicyService } from '../src/policy/policy.service.js';
 import { PrismaPolicyStore } from '../src/policy/prisma-policy.store.js';
@@ -14,18 +10,14 @@ describe('policy and proposal transaction invariants', () => {
   const environment = parseEnvironment();
   const prisma = new PrismaClient({ datasourceUrl: environment.DATABASE_URL });
   const store = new PrismaPolicyStore(environment);
-  const unavailableClient: NearFinalViewClient = {
-    accessKeys: vi.fn().mockRejectedValue(new Error('not configured')),
-    view: vi.fn().mockRejectedValue(new Error('not configured')),
-    codeHash: vi.fn().mockRejectedValue(new Error('not configured')),
-  };
-  const service = new PolicyService(
-    store,
-    new DeterministicPolicyEngine(),
-    new NearPolicyContractVerifier(unavailableClient),
-    environment,
-  );
+  const service = new PolicyService(store, new DeterministicPolicyEngine());
   const suffix = randomUUID().slice(0, 8);
+  const wallets: Record<string, string> = {
+    owner: `0x01${suffix}`.padEnd(42, '0'),
+    'approver-a': `0x0a${suffix}`.padEnd(42, '0'),
+    'approver-b': `0x0b${suffix}`.padEnd(42, '0'),
+    'approver-a-alt': `0x0c${suffix}`.padEnd(42, '0'),
+  };
   const recipient = 'a'.repeat(64);
   const rules: PolicyRules = {
     assetLimits: {
@@ -58,9 +50,8 @@ describe('policy and proposal transaction invariants', () => {
             displayName: name,
             walletAccounts: {
               create: {
-                network: 'testnet',
-                accountId: `${name}-${suffix}.testnet`,
-                lastPublicKey: 'ed25519:11111111111111111111111111111111',
+                network: 'eip155',
+                accountId: wallets[name],
                 verifiedAt: new Date(),
               },
             },
@@ -74,9 +65,8 @@ describe('policy and proposal transaction invariants', () => {
     await prisma.walletAccount.create({
       data: {
         userId: approverAId,
-        network: 'testnet',
-        accountId: `approver-a-alt-${suffix}.testnet`,
-        lastPublicKey: 'ed25519:11111111111111111111111111111111',
+        network: 'eip155',
+        accountId: wallets['approver-a-alt'],
         verifiedAt: new Date(),
       },
     });
@@ -166,8 +156,8 @@ describe('policy and proposal transaction invariants', () => {
       expiresAt: new Date('2099-01-01T00:00:00.000Z'),
       email: null,
       wallets: [
-        { network: 'testnet', accountId: `approver-a-${suffix}.testnet` },
-        { network: 'testnet', accountId: `approver-a-alt-${suffix}.testnet` },
+        { network: 'eip155', accountId: wallets['approver-a'] },
+        { network: 'eip155', accountId: wallets['approver-a-alt'] },
       ],
       memberships: [{ organizationId, role: 'APPROVER' }],
     };
@@ -176,7 +166,7 @@ describe('policy and proposal transaction invariants', () => {
         principalA,
         organizationId,
         proposal.id,
-        `approver-a-${suffix}.testnet`,
+        wallets['approver-a'],
         new Date('2026-10-30T00:01:00.000Z'),
       ),
     ).resolves.toMatchObject({
@@ -188,7 +178,7 @@ describe('policy and proposal transaction invariants', () => {
         principalA,
         organizationId,
         proposal.id,
-        `approver-a-alt-${suffix}.testnet`,
+        wallets['approver-a-alt'],
         new Date('2026-10-30T00:02:00.000Z'),
       ),
     ).rejects.toThrow('Approver already approved');
@@ -199,14 +189,12 @@ describe('policy and proposal transaction invariants', () => {
           userId: approverBId,
           expiresAt: new Date('2099-01-01T00:00:00.000Z'),
           email: null,
-          wallets: [
-            { network: 'testnet', accountId: `approver-b-${suffix}.testnet` },
-          ],
+          wallets: [{ network: 'eip155', accountId: wallets['approver-b'] }],
           memberships: [{ organizationId, role: 'APPROVER' }],
         },
         organizationId,
         proposal.id,
-        `approver-b-${suffix}.testnet`,
+        wallets['approver-b'],
         new Date('2026-10-30T00:03:00.000Z'),
       ),
     ).resolves.toMatchObject({ status: 'APPROVED', approvals: [{}, {}] });
@@ -318,17 +306,17 @@ describe('policy and proposal transaction invariants', () => {
       new Date('2026-10-30T00:20:00.000Z'),
     );
     await service.approve(
-      principal(approverAId, `approver-a-${suffix}.testnet`),
+      principal(approverAId, wallets['approver-a']),
       organizationId,
       proposal.id,
-      `approver-a-${suffix}.testnet`,
+      wallets['approver-a'],
       new Date('2026-10-30T00:21:00.000Z'),
     );
     await service.approve(
-      principal(approverBId, `approver-b-${suffix}.testnet`),
+      principal(approverBId, wallets['approver-b']),
       organizationId,
       proposal.id,
-      `approver-b-${suffix}.testnet`,
+      wallets['approver-b'],
       new Date('2026-10-30T00:22:00.000Z'),
     );
     await expect(
@@ -349,56 +337,6 @@ describe('policy and proposal transaction invariants', () => {
         new Date('2026-10-30T00:24:00.000Z'),
       ),
     ).rejects.toThrow('Approval quorum is no longer authorized');
-  });
-
-  it('binds a verified factory instance once, auditing the owner and rejecting one-human quorum', async () => {
-    const active = await service.activate(ownerId, organizationId, rules);
-    const input = {
-      organizationId,
-      actorUserId: ownerId,
-      network: 'testnet',
-      contractAccountId: `instance-${suffix}.testnet`,
-      expectedCodeHash: 'EtQLEkEdF82iifMe68RdFBYC4YWPh3oGMskuM2w7AhJj',
-      organizationCommitment: 'd'.repeat(64),
-      policyDigest: active.digest,
-      policyVersion: active.version,
-      approvalThreshold: 2,
-      controller: `owner-${suffix}.testnet`,
-      approvers: [`owner-${suffix}.testnet`, `approver-a-${suffix}.testnet`],
-    };
-    await expect(
-      store.bindVerifiedContract({
-        ...input,
-        approvers: [
-          `approver-a-${suffix}.testnet`,
-          `approver-a-alt-${suffix}.testnet`,
-        ],
-      }),
-    ).rejects.toThrow('Distinct eligible owner and approvers required');
-    const binding = await store.bindVerifiedContract(input);
-    expect(binding).toMatchObject({
-      organizationId,
-      contractAccountId: input.contractAccountId,
-      required: true,
-    });
-    expect(await store.bindVerifiedContract(input)).toMatchObject({
-      id: binding.id,
-    });
-    expect(
-      await prisma.auditEvent.count({
-        where: {
-          organizationId,
-          eventType: 'POLICY_CONTRACT_BOUND',
-          entityId: binding.id,
-        },
-      }),
-    ).toBe(1);
-    await expect(
-      store.bindVerifiedContract({
-        ...input,
-        contractAccountId: `other-${suffix}.testnet`,
-      }),
-    ).rejects.toThrow('different contract binding');
   });
 
   async function latest() {
@@ -433,7 +371,7 @@ describe('policy and proposal transaction invariants', () => {
       userId,
       expiresAt: new Date('2099-01-01T00:00:00.000Z'),
       email: null,
-      wallets: [{ network: 'testnet', accountId }],
+      wallets: [{ network: 'eip155', accountId }],
       memberships: [{ organizationId, role: 'APPROVER' as const }],
     };
   }

@@ -5,13 +5,13 @@ const approvalSchema: SchemaObject = {
   additionalProperties: false,
   required: [
     'approverUserId',
-    'approverNearAccountId',
+    'approverWalletAddress',
     'approvedInstructionDigest',
     'createdAt',
   ],
   properties: {
     approverUserId: { type: 'string', format: 'uuid' },
-    approverNearAccountId: { type: 'string' },
+    approverWalletAddress: { type: 'string' },
     approvedInstructionDigest: { type: 'string' },
     createdAt: { type: 'string', format: 'date-time' },
   },

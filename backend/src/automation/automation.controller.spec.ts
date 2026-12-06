@@ -26,7 +26,6 @@ function principalRequest(): AuthenticatedRequest {
     [AUTH_PRINCIPAL]: {
       sessionId: 'session-1',
       userId,
-      nearAccountId: 'operator.testnet',
       expiresAt: new Date('2026-11-01T00:00:00.000Z'),
     },
   } as unknown as AuthenticatedRequest;

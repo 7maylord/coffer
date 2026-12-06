@@ -6,12 +6,9 @@ import {
   Inject,
   Injectable,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import type { SessionPrincipal } from '../auth/auth.types.js';
-import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
 import { parseAtomicAmount } from '../treasury/money.js';
-import { NearPolicyContractVerifier } from './near-policy-contract.js';
 import { DeterministicPolicyEngine } from './policy-engine.js';
 import {
   POLICY_STORE,
@@ -32,15 +29,15 @@ import {
   hex32,
 } from './proposal-digest.js';
 
+// Approvals are bound to the session's Privy-linked EVM wallet (ADR-0022).
+const APPROVAL_NETWORK = 'eip155';
+
 @Injectable()
 export class PolicyService {
   constructor(
     @Inject(POLICY_STORE) private readonly store: PolicyStore,
     @Inject(DeterministicPolicyEngine)
     private readonly engine: DeterministicPolicyEngine,
-    @Inject(NearPolicyContractVerifier)
-    private readonly contractVerifier: NearPolicyContractVerifier,
-    @Inject(APP_ENVIRONMENT) private readonly environment: AppEnvironment,
   ) {}
 
   async activate(
@@ -171,14 +168,14 @@ export class PolicyService {
     principal: SessionPrincipal,
     organizationId: string,
     proposalId: string,
-    nearAccountId: string,
+    walletAddress: string,
     now = new Date(),
   ): Promise<ProposalRecord> {
     if (
       !principal.wallets.some(
         (wallet) =>
-          wallet.network === this.environment.NEAR_NETWORK &&
-          wallet.accountId === nearAccountId,
+          wallet.network === APPROVAL_NETWORK &&
+          wallet.accountId === walletAddress,
       )
     ) {
       throw new ForbiddenException('Verified session wallet required');
@@ -216,8 +213,8 @@ export class PolicyService {
         organizationId,
         proposalId,
         approverUserId: principal.userId,
-        nearAccountId,
-        network: this.environment.NEAR_NETWORK,
+        walletAddress,
+        network: APPROVAL_NETWORK,
         instructionDigest: proposal.instructionDigest,
         now,
         decision,
@@ -270,35 +267,15 @@ export class PolicyService {
     if (decision.outcome === 'DENY') {
       throw new ForbiddenException(decision.reasonCodes.join(','));
     }
-    const binding = await this.store.contractBinding(organizationId);
     const validApprovers = await this.store.validApprovalUserIds({
       organizationId,
-      network: this.environment.NEAR_NETWORK,
+      network: APPROVAL_NETWORK,
       approvals: proposal.approvals,
     });
     if (new Set(validApprovers).size < proposal.approvalThreshold) {
       throw new ConflictException('Approval quorum is no longer authorized');
     }
-    if (!binding) {
-      return { executable: true, verification: 'offchain' as const };
-    }
-    if (binding.network !== this.environment.NEAR_NETWORK) {
-      throw new ServiceUnavailableException('Policy contract network mismatch');
-    }
-    try {
-      const evidence = await this.contractVerifier.verify(
-        binding,
-        proposal,
-        now,
-      );
-      return { executable: true, verification: 'contract' as const, evidence };
-    } catch {
-      throw new ServiceUnavailableException(
-        binding.required
-          ? 'Required policy contract could not be verified'
-          : 'Policy contract could not be verified',
-      );
-    }
+    return { executable: true, verification: 'offchain' as const };
   }
 
   private async createRevision(input: {

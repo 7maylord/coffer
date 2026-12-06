@@ -747,419 +747,6 @@
         ]
       }
     },
-    "/v1/orgs/{orgId}/policy-contract/deployment": {
-      "get": {
-        "operationId": "Policy.deployment",
-        "parameters": [
-          {
-            "name": "orgId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "deploymentStatus",
-                    "binding",
-                    "factoryAccountId",
-                    "provisionerAccountId",
-                    "methodName",
-                    "organizationCommitment",
-                    "policyDigest",
-                    "approvalThreshold",
-                    "eligibleApprovers",
-                    "minimumDepositYocto",
-                    "expectedInstanceAccountId"
-                  ],
-                  "properties": {
-                    "deploymentStatus": {
-                      "type": "string",
-                      "enum": [
-                        "READY",
-                        "PENDING",
-                        "ACTIVE",
-                        "BOUND"
-                      ]
-                    },
-                    "binding": {
-                      "type": [
-                        "object",
-                        "null"
-                      ],
-                      "additionalProperties": false,
-                      "required": [
-                        "network",
-                        "contractAccountId",
-                        "expectedCodeHash",
-                        "organizationCommitment",
-                        "required"
-                      ],
-                      "properties": {
-                        "network": {
-                          "type": "string",
-                          "enum": [
-                            "testnet"
-                          ]
-                        },
-                        "contractAccountId": {
-                          "type": "string"
-                        },
-                        "expectedCodeHash": {
-                          "type": "string"
-                        },
-                        "organizationCommitment": {
-                          "type": "string",
-                          "pattern": "^[0-9a-f]{64}$"
-                        },
-                        "required": {
-                          "type": "boolean",
-                          "enum": [
-                            true
-                          ]
-                        }
-                      }
-                    },
-                    "factoryAccountId": {
-                      "type": "string"
-                    },
-                    "provisionerAccountId": {
-                      "type": "string"
-                    },
-                    "methodName": {
-                      "type": "string",
-                      "enum": [
-                        "create_policy_instance"
-                      ]
-                    },
-                    "organizationCommitment": {
-                      "type": "string"
-                    },
-                    "policyDigest": {
-                      "type": "string"
-                    },
-                    "approvalThreshold": {
-                      "type": "integer",
-                      "minimum": 2,
-                      "maximum": 16
-                    },
-                    "eligibleApprovers": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": [
-                          "userId",
-                          "role",
-                          "accountId"
-                        ],
-                        "properties": {
-                          "userId": {
-                            "type": "string"
-                          },
-                          "role": {
-                            "type": "string",
-                            "enum": [
-                              "OWNER",
-                              "APPROVER"
-                            ]
-                          },
-                          "accountId": {
-                            "type": "string"
-                          }
-                        }
-                      }
-                    },
-                    "minimumDepositYocto": {
-                      "type": "string",
-                      "pattern": "^[1-9][0-9]*$"
-                    },
-                    "expectedInstanceAccountId": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "coffer_session": []
-          }
-        ],
-        "summary": "Prepare a provisioner-signed testnet policy instance call",
-        "tags": [
-          "policy"
-        ]
-      }
-    },
-    "/v1/orgs/{orgId}/policy-contract/deployment-preview": {
-      "post": {
-        "operationId": "Policy.deploymentPreview",
-        "parameters": [
-          {
-            "name": "orgId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-CSRF-Token",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "controller",
-                  "approvers"
-                ],
-                "properties": {
-                  "controller": {
-                    "type": "string"
-                  },
-                  "approvers": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "maxItems": 16
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "network",
-                    "signerId",
-                    "receiverId",
-                    "methodName",
-                    "args",
-                    "gas",
-                    "depositYocto",
-                    "expectedInstanceAccountId"
-                  ],
-                  "properties": {
-                    "network": {
-                      "type": "string",
-                      "enum": [
-                        "testnet"
-                      ]
-                    },
-                    "signerId": {
-                      "type": "string"
-                    },
-                    "receiverId": {
-                      "type": "string"
-                    },
-                    "methodName": {
-                      "type": "string",
-                      "enum": [
-                        "create_policy_instance"
-                      ]
-                    },
-                    "args": {
-                      "type": "object",
-                      "additionalProperties": false,
-                      "required": [
-                        "organization_commitment",
-                        "controller",
-                        "policy_digest",
-                        "approvers",
-                        "approval_threshold"
-                      ],
-                      "properties": {
-                        "organization_commitment": {
-                          "type": "string"
-                        },
-                        "controller": {
-                          "type": "string"
-                        },
-                        "policy_digest": {
-                          "type": "string"
-                        },
-                        "approvers": {
-                          "type": "array",
-                          "minItems": 2,
-                          "maxItems": 16,
-                          "items": {
-                            "type": "string"
-                          }
-                        },
-                        "approval_threshold": {
-                          "type": "integer",
-                          "minimum": 2,
-                          "maximum": 16
-                        }
-                      }
-                    },
-                    "gas": {
-                      "type": "string",
-                      "pattern": "^[1-9][0-9]*$"
-                    },
-                    "depositYocto": {
-                      "type": "string",
-                      "pattern": "^[1-9][0-9]*$"
-                    },
-                    "expectedInstanceAccountId": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "coffer_session": []
-          }
-        ],
-        "summary": "Prepare an unsigned, sponsor-funded factory call",
-        "tags": [
-          "policy"
-        ]
-      }
-    },
-    "/v1/orgs/{orgId}/policy-contract/binding": {
-      "post": {
-        "operationId": "Policy.bindContract",
-        "parameters": [
-          {
-            "name": "orgId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-CSRF-Token",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "network",
-                    "contractAccountId",
-                    "expectedCodeHash",
-                    "organizationCommitment",
-                    "required",
-                    "id",
-                    "organizationId",
-                    "verifiedAt",
-                    "version",
-                    "createdAt",
-                    "updatedAt"
-                  ],
-                  "properties": {
-                    "network": {
-                      "type": "string",
-                      "enum": [
-                        "testnet"
-                      ]
-                    },
-                    "contractAccountId": {
-                      "type": "string"
-                    },
-                    "expectedCodeHash": {
-                      "type": "string"
-                    },
-                    "organizationCommitment": {
-                      "type": "string",
-                      "pattern": "^[0-9a-f]{64}$"
-                    },
-                    "required": {
-                      "type": "boolean",
-                      "enum": [
-                        true
-                      ]
-                    },
-                    "id": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "organizationId": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "verifiedAt": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "format": "date-time"
-                    },
-                    "version": {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    "createdAt": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "updatedAt": {
-                      "type": "string",
-                      "format": "date-time"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "coffer_session": []
-          }
-        ],
-        "summary": "Bind an active, final and verified factory policy instance",
-        "tags": [
-          "policy"
-        ]
-      }
-    },
     "/v1/orgs/{orgId}/policies": {
       "post": {
         "operationId": "Policy.activate",
@@ -1513,14 +1100,12 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "nearAccountId"
+                  "walletAddress"
                 ],
                 "properties": {
-                  "nearAccountId": {
+                  "walletAddress": {
                     "type": "string",
-                    "minLength": 2,
-                    "maxLength": 64,
-                    "pattern": "^[a-z0-9]+(?:[._-][a-z0-9]+)*$"
+                    "pattern": "^0x[0-9a-fA-F]{40}$"
                   }
                 }
               }
@@ -1537,7 +1122,7 @@
             "coffer_session": []
           }
         ],
-        "summary": "Approve the exact digest using a verified NEAR identity",
+        "summary": "Approve the exact digest with a session EVM wallet",
         "tags": [
           "policy"
         ]
@@ -1566,7 +1151,7 @@
             "coffer_session": []
           }
         ],
-        "summary": "Revalidate policy, quorum, digest, expiry, and contract state",
+        "summary": "Revalidate policy, quorum, digest, expiry, and approver eligibility",
         "tags": [
           "policy"
         ]
@@ -8780,7 +8365,7 @@
                                   "additionalProperties": false,
                                   "required": [
                                     "approverUserId",
-                                    "approverNearAccountId",
+                                    "approverWalletAddress",
                                     "approvedInstructionDigest",
                                     "createdAt"
                                   ],
@@ -8789,7 +8374,7 @@
                                       "type": "string",
                                       "format": "uuid"
                                     },
-                                    "approverNearAccountId": {
+                                    "approverWalletAddress": {
                                       "type": "string"
                                     },
                                     "approvedInstructionDigest": {
@@ -9490,11 +9075,12 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "nearAccountId"
+                  "walletAddress"
                 ],
                 "properties": {
-                  "nearAccountId": {
-                    "type": "string"
+                  "walletAddress": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-fA-F]{40}$"
                   }
                 }
               }
@@ -9558,7 +9144,7 @@
                         "additionalProperties": false,
                         "required": [
                           "approverUserId",
-                          "approverNearAccountId",
+                          "approverWalletAddress",
                           "approvedInstructionDigest",
                           "createdAt"
                         ],
@@ -9567,7 +9153,7 @@
                             "type": "string",
                             "format": "uuid"
                           },
-                          "approverNearAccountId": {
+                          "approverWalletAddress": {
                             "type": "string"
                           },
                           "approvedInstructionDigest": {
@@ -12288,7 +11874,7 @@
                               "additionalProperties": false,
                               "required": [
                                 "approverUserId",
-                                "approverNearAccountId",
+                                "approverWalletAddress",
                                 "approvedInstructionDigest",
                                 "createdAt"
                               ],
@@ -12297,7 +11883,7 @@
                                   "type": "string",
                                   "format": "uuid"
                                 },
-                                "approverNearAccountId": {
+                                "approverWalletAddress": {
                                   "type": "string"
                                 },
                                 "approvedInstructionDigest": {
@@ -12747,7 +12333,7 @@
                         "additionalProperties": false,
                         "required": [
                           "approverUserId",
-                          "approverNearAccountId",
+                          "approverWalletAddress",
                           "approvedInstructionDigest",
                           "createdAt"
                         ],
@@ -12756,7 +12342,7 @@
                             "type": "string",
                             "format": "uuid"
                           },
-                          "approverNearAccountId": {
+                          "approverWalletAddress": {
                             "type": "string"
                           },
                           "approvedInstructionDigest": {
@@ -12985,7 +12571,7 @@
                         "additionalProperties": false,
                         "required": [
                           "approverUserId",
-                          "approverNearAccountId",
+                          "approverWalletAddress",
                           "approvedInstructionDigest",
                           "createdAt"
                         ],
@@ -12994,7 +12580,7 @@
                             "type": "string",
                             "format": "uuid"
                           },
-                          "approverNearAccountId": {
+                          "approverWalletAddress": {
                             "type": "string"
                           },
                           "approvedInstructionDigest": {
@@ -13052,11 +12638,12 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "nearAccountId"
+                  "walletAddress"
                 ],
                 "properties": {
-                  "nearAccountId": {
-                    "type": "string"
+                  "walletAddress": {
+                    "type": "string",
+                    "pattern": "^0x[0-9a-fA-F]{40}$"
                   }
                 }
               }
@@ -13203,7 +12790,7 @@
                         "additionalProperties": false,
                         "required": [
                           "approverUserId",
-                          "approverNearAccountId",
+                          "approverWalletAddress",
                           "approvedInstructionDigest",
                           "createdAt"
                         ],
@@ -13212,7 +12799,7 @@
                             "type": "string",
                             "format": "uuid"
                           },
-                          "approverNearAccountId": {
+                          "approverWalletAddress": {
                             "type": "string"
                           },
                           "approvedInstructionDigest": {
@@ -13236,7 +12823,7 @@
             "coffer_session": []
           }
         ],
-        "summary": "Approve with a NEAR wallet verified in this session",
+        "summary": "Approve with an EVM wallet linked to this session",
         "tags": [
           "treasury"
         ]
@@ -13403,7 +12990,7 @@
                         "additionalProperties": false,
                         "required": [
                           "approverUserId",
-                          "approverNearAccountId",
+                          "approverWalletAddress",
                           "approvedInstructionDigest",
                           "createdAt"
                         ],
@@ -13412,7 +12999,7 @@
                             "type": "string",
                             "format": "uuid"
                           },
-                          "approverNearAccountId": {
+                          "approverWalletAddress": {
                             "type": "string"
                           },
                           "approvedInstructionDigest": {

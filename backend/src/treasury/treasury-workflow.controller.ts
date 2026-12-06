@@ -48,11 +48,10 @@ const policyInput = z
   .strict();
 const approvalInput = z
   .object({
-    nearAccountId: z
+    walletAddress: z
       .string()
-      .min(2)
-      .max(64)
-      .regex(/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/),
+      .regex(/^0x[0-9a-fA-F]{40}$/)
+      .transform((value) => value.toLowerCase()),
   })
   .strict();
 const csrfHeader = { name: 'X-CSRF-Token', required: true } as const;
@@ -102,13 +101,13 @@ const approvalSchema: SchemaObject = {
   additionalProperties: false,
   required: [
     'approverUserId',
-    'approverNearAccountId',
+    'approverWalletAddress',
     'approvedInstructionDigest',
     'createdAt',
   ],
   properties: {
     approverUserId: { type: 'string', format: 'uuid' },
-    approverNearAccountId: { type: 'string' },
+    approverWalletAddress: { type: 'string' },
     approvedInstructionDigest: { type: 'string' },
     createdAt: { type: 'string', format: 'date-time' },
   },
@@ -408,12 +407,14 @@ export class TreasuryWorkflowController {
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['nearAccountId'],
-      properties: { nearAccountId: { type: 'string' } },
+      required: ['walletAddress'],
+      properties: {
+        walletAddress: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' },
+      },
     },
   })
   @ApiOperation({
-    summary: 'Approve with a NEAR wallet verified in this session',
+    summary: 'Approve with an EVM wallet linked to this session',
   })
   @ApiResponse({ status: 201, schema: proposalSchema })
   approve(
@@ -426,7 +427,7 @@ export class TreasuryWorkflowController {
       requestPrincipal(request),
       organizationId,
       proposalId,
-      parse(approvalInput, body).nearAccountId,
+      parse(approvalInput, body).walletAddress,
     );
   }
 

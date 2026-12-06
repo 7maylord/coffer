@@ -192,14 +192,14 @@ describe('TreasuryWorkflowService', () => {
       principal,
       organizationId,
       proposalId,
-      'approver.testnet',
+      '0x' + 'ab'.repeat(20),
     );
 
     expect(policies.approve).toHaveBeenCalledWith(
       principal,
       organizationId,
       proposalId,
-      'approver.testnet',
+      '0x' + 'ab'.repeat(20),
     );
   });
 });

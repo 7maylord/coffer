@@ -40,7 +40,7 @@ class AutomationE2eAuthStore implements AuthStore {
       userId: this.userId,
       expiresAt: new Date(now.getTime() + 60_000),
       email: null,
-      wallets: [{ network: 'testnet', accountId: this.walletAccountId }],
+      wallets: [{ network: 'eip155', accountId: this.walletAccountId }],
       memberships: [
         { organizationId: this.organizationId, role: 'OWNER' as const },
       ],
@@ -62,7 +62,7 @@ describe('J-02/J-03 automation API (e2e)', () => {
   });
   const prisma = new PrismaClient({ datasourceUrl: environment.DATABASE_URL });
   const suffix = randomUUID().slice(0, 8);
-  const walletAccountId = `owner-${suffix}.testnet`;
+  const walletAccountId = `0x0d${suffix}`.padEnd(42, '0');
   const sessionToken = 'a'.repeat(43);
   const csrfToken = 'z'.repeat(43);
   const cookie = `coffer_session=${sessionToken}; coffer_csrf=${csrfToken}`;
@@ -101,9 +101,8 @@ describe('J-02/J-03 automation API (e2e)', () => {
     await prisma.walletAccount.create({
       data: {
         userId,
-        network: 'testnet',
+        network: 'eip155',
         accountId: walletAccountId,
-        lastPublicKey: 'ed25519:11111111111111111111111111111111',
         verifiedAt: new Date(),
       },
     });
@@ -305,7 +304,7 @@ describe('J-02/J-03 automation API (e2e)', () => {
       )
       .set('Cookie', cookie)
       .set('X-CSRF-Token', csrfToken)
-      .send({ nearAccountId: walletAccountId })
+      .send({ walletAddress: walletAccountId })
       .expect(201);
 
     const completed = await request(app.getHttpServer())

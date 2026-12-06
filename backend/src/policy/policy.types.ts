@@ -112,18 +112,10 @@ export interface ProposalRecord extends ProposalMaterialInput {
   createdAt: Date;
   approvals: Array<{
     approverUserId: string;
-    approverNearAccountId: string;
+    approverWalletAddress: string;
     approvedInstructionDigest: string;
     createdAt: Date;
   }>;
-}
-
-export interface ContractBindingRecord {
-  network: string;
-  contractAccountId: string;
-  expectedCodeHash: string;
-  organizationCommitment: string;
-  required: boolean;
 }
 
 export interface PolicyStore {
@@ -180,32 +172,12 @@ export interface PolicyStore {
     organizationId: string;
     proposalId: string;
     approverUserId: string;
-    nearAccountId: string;
+    walletAddress: string;
     network: string;
     instructionDigest: string;
     now: Date;
     decision: PolicyEvaluation;
   }): Promise<ProposalRecord>;
-  contractBinding(
-    organizationId: string,
-  ): Promise<ContractBindingRecord | null>;
-  eligibleContractApprovers(
-    organizationId: string,
-    network: string,
-  ): Promise<Array<{ userId: string; role: string; accountId: string }>>;
-  bindVerifiedContract(input: {
-    organizationId: string;
-    actorUserId: string;
-    network: string;
-    contractAccountId: string;
-    expectedCodeHash: string;
-    organizationCommitment: string;
-    policyDigest: string;
-    policyVersion: number;
-    approvalThreshold: number;
-    controller: string;
-    approvers: string[];
-  }): Promise<ContractBindingRecord>;
   validApprovalUserIds(input: {
     organizationId: string;
     network: string;

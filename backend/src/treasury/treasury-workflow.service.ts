@@ -151,7 +151,7 @@ export class TreasuryWorkflowService {
     principal: SessionPrincipal,
     organizationId: string,
     proposalId: string,
-    nearAccountId: string,
+    walletAddress: string,
   ) {
     this.assertTreasurySplit(
       await this.policies.get(organizationId, proposalId),
@@ -160,7 +160,7 @@ export class TreasuryWorkflowService {
       principal,
       organizationId,
       proposalId,
-      nearAccountId,
+      walletAddress,
     );
   }
 

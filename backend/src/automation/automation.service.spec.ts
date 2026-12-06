@@ -556,7 +556,7 @@ describe('AutomationService agent commerce', () => {
       userId: actorUserId,
       expiresAt: activeAgent.expiresAt,
       email: null,
-      wallets: [{ network: 'testnet', accountId: 'owner.testnet' }],
+      wallets: [{ network: 'eip155', accountId: '0x' + 'ab'.repeat(20) }],
       memberships: [{ organizationId, role: 'OWNER' }],
     };
 
@@ -564,14 +564,14 @@ describe('AutomationService agent commerce', () => {
       principal,
       organizationId,
       purchaseId,
-      'owner.testnet',
+      '0x' + 'ab'.repeat(20),
     );
 
     expect(test.policies.approve).toHaveBeenCalledWith(
       principal,
       organizationId,
       financialProposalId,
-      'owner.testnet',
+      '0x' + 'ab'.repeat(20),
     );
   });
 
