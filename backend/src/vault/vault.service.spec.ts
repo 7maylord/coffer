@@ -59,7 +59,10 @@ function setup(
     latestBlock: vi.fn(async () => 1234n),
   } as unknown as VaultChain;
   const store = {
-    saveBinding: vi.fn(async (input: unknown) => input),
+    saveBinding: vi.fn(async (input: object) => ({
+      ...input,
+      cashSyncedBlock: null,
+    })),
     binding: vi.fn(async () => null),
     createBill: vi.fn(),
   } as unknown as VaultStore;
@@ -165,6 +168,40 @@ describe('VaultService.bind: only the real owner can attach their own vault', ()
         signature: SIGNATURE,
       }),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+});
+
+describe('VaultService responses', () => {
+  it('serializes to JSON once a vault is bound (block numbers are bigint internally)', async () => {
+    const { service, store } = setup();
+    vi.mocked(store.binding).mockResolvedValueOnce({
+      organizationId: ORG,
+      chainId: CHAIN_ID,
+      factoryAddress: FACTORY,
+      vaultAddress: VAULT,
+      ownerAddress: OWNER,
+      assetId: `eip155:${CHAIN_ID}:erc20:${TOKEN}`,
+      organizationCommitment: organizationCommitmentHex(ORG),
+      fromBlock: 1234n,
+      cashSyncedBlock: null,
+      verifiedAt: new Date(0),
+    });
+    const overview = JSON.parse(JSON.stringify(await service.overview(ORG)));
+    expect(overview.binding.fromBlock).toBe('1234');
+    expect(overview.asset).toEqual({
+      assetId: `eip155:${CHAIN_ID}:erc20:${TOKEN}`,
+      symbol: 'USDC',
+      decimals: 6,
+    });
+  });
+
+  it('returns a JSON-safe binding from bind', async () => {
+    const { service } = setup();
+    const binding = await service.bind(ORG, 'user-1', {
+      vaultAddress: VAULT,
+      signature: SIGNATURE,
+    });
+    expect(() => JSON.stringify(binding)).not.toThrow();
   });
 });
 

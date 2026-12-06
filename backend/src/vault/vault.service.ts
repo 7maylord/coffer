@@ -16,6 +16,7 @@ import { AssetRegistry } from '../treasury/asset-registry.js';
 import { VAULT_CHAIN, type Address, type VaultChain } from './vault-chain.js';
 import {
   VAULT_STORE,
+  type BindingRecord,
   VaultConflictError,
   VaultNotFoundError,
   type VaultStore,
@@ -48,6 +49,15 @@ export function bindingMessage(input: {
   ].join('\n');
 }
 
+/** JSON-safe binding: block numbers as decimal strings (JSON has no bigint). */
+export function publicBinding(binding: BindingRecord) {
+  return {
+    ...binding,
+    fromBlock: binding.fromBlock.toString(),
+    cashSyncedBlock: binding.cashSyncedBlock?.toString() ?? null,
+  };
+}
+
 export interface CreateBillInput {
   vendorRef: string;
   address: Address;
@@ -70,8 +80,16 @@ export class VaultService {
   /** What the owner's browser needs to create and bind a vault. */
   async overview(organizationId: string) {
     const binding = await this.store.binding(organizationId);
+    const asset = this.chain
+      ? await this.ensureAsset().catch(() => null)
+      : null;
     return {
-      binding,
+      binding: binding && publicBinding(binding),
+      asset: asset && {
+        assetId: asset.assetId,
+        symbol: asset.symbol,
+        decimals: asset.decimals,
+      },
       organizationCommitment: organizationCommitmentHex(organizationId),
       chainId: this.environment.CELO_CHAIN_ID ?? null,
       factoryAddress: this.environment.CELO_VAULT_FACTORY ?? null,
@@ -108,7 +126,7 @@ export class VaultService {
       if (!(await chain.verifySignature(state.owner, message, input.signature)))
         throw new ForbiddenException('Signature is not from the vault owner');
       const asset = await this.ensureAsset();
-      return await this.store.saveBinding({
+      const binding = await this.store.saveBinding({
         organizationId,
         actorUserId,
         chainId,
@@ -122,6 +140,7 @@ export class VaultService {
         fromBlock: await chain.latestBlock(),
         verifiedAt: new Date(),
       });
+      return publicBinding(binding);
     } catch (error) {
       if (error instanceof ForbiddenException) throw error;
       if (error instanceof VaultConflictError)
