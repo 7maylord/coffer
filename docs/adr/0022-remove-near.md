@@ -45,6 +45,9 @@ contract, its factory and the test token are no longer used.
 - Existing NEAR payout runs are deleted (synthetic data); imports holding NEAR
   payout accounts must be re-imported with EVM addresses.
 - Open invoices in `near:testnet:native` are voided.
-- `mock:near:usdc` rows are renamed to `mock:celo:usdc`.
+- `mock:near:usdc` rows stay as immutable history (ledger, policy and payroll
+  triggers forbid rewriting them). The asset is unregistered, so policies using
+  it read as inactive; owners re-activate with `mock:celo:usdc`. Pending outbox
+  events for removed assets are parked, not deleted.
 - Policy proposals and their digests remain off chain; there is no on-chain
   policy contract until a Celo design is decided.
