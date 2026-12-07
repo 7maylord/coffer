@@ -20,6 +20,13 @@ const optionalEvmAddress = z.preprocess(
     .transform((value) => value.toLowerCase() as `0x${string}`)
     .optional(),
 );
+/** A positive amount of wei as a decimal string. */
+const wei = (fallback: string) =>
+  z
+    .string()
+    .regex(/^[1-9][0-9]{0,29}$/)
+    .default(fallback)
+    .transform((value) => BigInt(value));
 const serviceUrl = (protocols: string[]) =>
   z
     .string()
@@ -69,6 +76,18 @@ const envSchema = z
         .regex(/^0x[0-9a-fA-F]{64}$/)
         .optional(),
     ),
+    // ADR-0024: funds business agents' gas; a hot testnet key bounded by the caps below.
+    GAS_FUNDER_PRIVATE_KEY: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z
+        .string()
+        .regex(/^0x[0-9a-fA-F]{64}$/)
+        .optional(),
+    ),
+    GAS_MIN_WEI: wei('50000000000000000'),
+    GAS_TOPUP_WEI: wei('200000000000000000'),
+    GAS_ORG_DAILY_CAP_WEI: wei('1000000000000000000'),
+    GAS_DAILY_CAP_WEI: wei('10000000000000000000'),
     PRIVY_APP_ID: optionalSecret,
     // Defaults to Privy's per-app JWKS endpoint; overriding it is rejected outside tests.
     PRIVY_JWKS_URL: z.preprocess(
@@ -113,6 +132,18 @@ const envSchema = z
         path: ['CELO_VAULT_ENABLED'],
         message:
           'Celo vault requires the global live gate, RPC URL, chain ID, factory and token',
+      });
+    }
+    if (
+      value.GAS_MIN_WEI >= value.GAS_TOPUP_WEI ||
+      value.GAS_TOPUP_WEI > value.GAS_ORG_DAILY_CAP_WEI ||
+      value.GAS_ORG_DAILY_CAP_WEI > value.GAS_DAILY_CAP_WEI
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['GAS_TOPUP_WEI'],
+        message:
+          'Gas settings need min < top-up <= per-business daily cap <= global daily cap',
       });
     }
     // ADR-0024: agent keys are sealed with it; an ephemeral key would lose them on restart.

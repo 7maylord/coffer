@@ -76,6 +76,7 @@ describe('environment safety', () => {
         CELO_VAULT_FACTORY: `0x${'f'.repeat(40)}`,
         CELO_USDC_ADDRESS: `0x${'7'.repeat(40)}`,
         VAULT_AGENT_PRIVATE_KEY: `0x${'1'.repeat(64)}`,
+        GAS_FUNDER_PRIVATE_KEY: `0x${'4'.repeat(64)}`,
       }),
     ).toThrow('ENCRYPTION_KEY_BASE64');
   });
@@ -89,6 +90,7 @@ describe('environment safety', () => {
       CELO_VAULT_FACTORY: `0x${'f'.repeat(40)}`,
       CELO_USDC_ADDRESS: `0x${'7'.repeat(40)}`,
       VAULT_AGENT_PRIVATE_KEY: `0x${'1'.repeat(64)}`,
+      GAS_FUNDER_PRIVATE_KEY: `0x${'4'.repeat(64)}`,
       ENCRYPTION_KEY_BASE64: Buffer.alloc(32, 5).toString('base64'),
       FEATURE_PAYROLL_BATCH_PAYOUT: 'true',
     };

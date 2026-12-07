@@ -19,6 +19,7 @@ import type {
   VaultState,
 } from './vault-chain.js';
 import type { AgentNonces } from './agent-nonce.js';
+import type { GasTopUps } from './gas-topup.js';
 import type { AgentSigner } from './agent-keys.js';
 import { VaultOutboxProcessor } from './vault-outbox.processor.js';
 import type { VaultService } from './vault.service.js';
@@ -59,6 +60,7 @@ const environment = parseEnvironment({
   CELO_USDC_ADDRESS: TOKEN,
   ENCRYPTION_KEY_BASE64: Buffer.alloc(32, 3).toString('base64'),
   VAULT_AGENT_PRIVATE_KEY: LEGACY_KEY,
+  GAS_FUNDER_PRIVATE_KEY: `0x${'4'.repeat(64)}`,
 });
 
 const assets = new AssetRegistry();
@@ -110,6 +112,8 @@ function setup(
     vault?: Partial<VaultState>;
     payeeAllowed?: boolean;
     enabled?: boolean;
+    gas?: 'READY' | 'WAIT' | 'CAPPED';
+    lockLost?: boolean;
     cashSyncedBlock?: bigint | null;
     transfers?: TokenTransfer[];
     balance?: bigint;
@@ -314,10 +318,13 @@ function setup(
         _chainId: number,
         _address: string,
         pending: () => Promise<number>,
-        sign: (nonce: number) => Promise<unknown>,
-      ) => sign(await pending()),
+        sign: (nonce: number, stillLocked: () => boolean) => Promise<unknown>,
+      ) => sign(await pending(), () => !options.lockLost),
     ),
   } as unknown as AgentNonces;
+  const gas = {
+    ensure: vi.fn(async () => options.gas ?? 'READY'),
+  } as unknown as GasTopUps;
   const processor = new VaultOutboxProcessor(
     env,
     store,
@@ -328,8 +335,9 @@ function setup(
     vaults,
     signer,
     nonces,
+    gas,
   );
-  return { processor, store, chain, ledger, calls, nonces };
+  return { processor, store, chain, ledger, calls, nonces, gas };
 }
 
 describe('VaultOutboxProcessor.advance', () => {
@@ -443,6 +451,41 @@ describe('VaultOutboxProcessor.advance', () => {
       }),
       7,
     );
+  });
+
+  // ADR-0024: an agent without gas would fail on chain; wait for the top-up instead of sending.
+  it("waits for gas before the business's agent sends, and sends nothing meanwhile", async () => {
+    for (const [state, afterMs] of [
+      ['WAIT', 15_000],
+      ['CAPPED', 300_000],
+    ] as const) {
+      const { processor, chain, gas } = setup({ gas: state });
+      expect(await processor.advance(ORG, 'bill-1', now)).toEqual({
+        done: false,
+        afterMs,
+      });
+      expect(gas.ensure).toHaveBeenCalledWith(ORG, AGENT, now);
+      expect(chain.sign).not.toHaveBeenCalled();
+    }
+  });
+
+  // The shared key is funded by hand; the funder pays only for business agents.
+  it('never tops up the legacy shared agent', async () => {
+    const { processor, chain, gas } = setup({
+      vault: { agent: LEGACY },
+      gas: 'CAPPED',
+    });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(gas.ensure).not.toHaveBeenCalled();
+    expect(chain.sign).toHaveBeenCalled();
+  });
+
+  // Past the lock deadline another signer may hold this nonce; the recorded hash decides later.
+  it('records but does not broadcast once the signing lock may be lost', async () => {
+    const { processor, calls } = setup({ lockLost: true });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(calls).toContain('record:BOOK');
+    expect(calls).not.toContain('broadcast');
   });
 
   // Another business's agent, or any key we don't hold, is as good as paused.

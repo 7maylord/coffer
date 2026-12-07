@@ -15,6 +15,7 @@ import { commitment } from '../policy/proposal-digest.js';
 import { LedgerService } from '../treasury/ledger.service.js';
 import { AGENT_SIGNER, type AgentSigner } from './agent-keys.js';
 import { AgentNonces } from './agent-nonce.js';
+import { GasTopUps } from './gas-topup.js';
 import { routeBill } from './bill-routing.js';
 import {
   VAULT_CHAIN,
@@ -68,6 +69,7 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
     @Inject(AGENT_SIGNER) private readonly signer: AgentSigner,
     @Inject(AgentNonces)
     private readonly nonces: Pick<AgentNonces, 'withNonce'>,
+    @Inject(GasTopUps) private readonly gas: Pick<GasTopUps, 'ensure'>,
   ) {
     this.legacyAgent = environment.VAULT_AGENT_PRIVATE_KEY
       ? privateKeyToAccount(environment.VAULT_AGENT_PRIVATE_KEY as Hex)
@@ -354,6 +356,8 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
     const account = await this.agentFor(row.organizationId, state.agent);
     // The owner paused or rotated the agent; it can't book or cancel. Wait for them.
     if (!account) return later(5 * 60_000);
+    const gas = await this.gasFor(row.organizationId, account, now);
+    if (gas) return gas;
     await this.signRecordBroadcast(account, row.vaultAddress, call, (txHash) =>
       this.store.recordInvoicePending({
         organizationId: row.organizationId,
@@ -516,6 +520,8 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
     const state = await this.chain.vaultState(binding.vaultAddress);
     const account = await this.agentFor(bill.organizationId, state.agent);
     if (!account) return later(5 * 60_000);
+    const gas = await this.gasFor(bill.organizationId, account, now);
+    if (gas) return gas;
     await this.signRecordBroadcast(
       account,
       binding.vaultAddress,
@@ -535,6 +541,26 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
         }),
     );
     return later(5_000);
+  }
+
+  /**
+   * Tops up the business's own agent (never the legacy shared one, funded by hand). Called only
+   * after agentFor matched the bound vault's on-chain agent. Null when it can send now.
+   */
+  private async gasFor(
+    organizationId: string,
+    account: LocalAccount,
+    now: Date,
+  ): Promise<Next | null> {
+    if (account === this.legacyAgent) return null;
+    const state = await this.gas.ensure(
+      organizationId,
+      account.address.toLowerCase() as Address,
+      now,
+    );
+    if (state === 'READY') return null;
+    // ponytail: CAPPED just waits; the vault screen shows the agent's gas balance.
+    return later(state === 'WAIT' ? 15_000 : 5 * 60_000);
   }
 
   /** The key for the vault's on-chain agent: the business's own, else the legacy shared one, else none (paused). */
@@ -564,7 +590,7 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
       this.environment.CELO_CHAIN_ID!,
       address,
       () => this.chain.pendingNonce(address),
-      async (nonce) => {
+      async (nonce, stillLocked) => {
         const { hash, raw } = await this.chain.sign(
           vault,
           call,
@@ -572,6 +598,7 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
           nonce,
         );
         await record(hash);
+        if (!stillLocked()) return;
         try {
           await this.chain.broadcast(raw);
         } catch {

@@ -128,6 +128,15 @@ export interface VaultChain {
   chainId(): Promise<number>;
   /** The address's next nonce including pooled transactions. */
   pendingNonce(address: Address): Promise<number>;
+  /** Native CELO balance, which pays gas. */
+  nativeBalance(address: Address): Promise<bigint>;
+  /** Sign a plain CELO transfer without sending it. */
+  signNativeTransfer(
+    account: LocalAccount,
+    to: Address,
+    value: bigint,
+    nonce: number,
+  ): Promise<{ hash: Hex; raw: Hex }>;
   isVault(factory: Address, vault: Address): Promise<boolean>;
   vaultState(vault: Address): Promise<VaultState>;
   payeeAllowed(vault: Address, payee: Address): Promise<boolean>;
@@ -223,6 +232,29 @@ export class ViemVaultChain implements VaultChain {
 
   pendingNonce(address: Address) {
     return this.client.getTransactionCount({ address, blockTag: 'pending' });
+  }
+
+  nativeBalance(address: Address) {
+    return this.client.getBalance({ address });
+  }
+
+  async signNativeTransfer(
+    account: LocalAccount,
+    to: Address,
+    value: bigint,
+    nonce: number,
+  ) {
+    const request = await this.wallet.prepareTransactionRequest({
+      account,
+      chain: this.wallet.chain,
+      to,
+      value,
+      nonce,
+    });
+    const raw = await account.signTransaction(
+      request as TransactionSerializable,
+    );
+    return { hash: keccak256(raw), raw };
   }
 
   isVault(factory: Address, vault: Address) {

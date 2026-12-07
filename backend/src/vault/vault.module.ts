@@ -7,6 +7,7 @@ import { PolicyModule } from '../policy/policy.module.js';
 import { TreasuryModule } from '../treasury/treasury.module.js';
 import { AGENT_SIGNER, LocalKeystoreSigner } from './agent-keys.js';
 import { AgentNonces } from './agent-nonce.js';
+import { GasTopUps } from './gas-topup.js';
 import { PrismaVaultStore } from './prisma-vault.store.js';
 import { VAULT_CHAIN, ViemVaultChain } from './vault-chain.js';
 import { VaultOutboxProcessor } from './vault-outbox.processor.js';
@@ -44,6 +45,7 @@ import { VAULT_STORE } from './vault.types.js';
     LocalKeystoreSigner,
     { provide: AGENT_SIGNER, useExisting: LocalKeystoreSigner },
     AgentNonces,
+    GasTopUps,
     VaultService,
     VaultOutboxProcessor,
   ],

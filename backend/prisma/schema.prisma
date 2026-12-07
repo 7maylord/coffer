@@ -201,6 +201,7 @@ model Organization {
   payrollAnalysisRuns    PayrollAnalysisRun[]
   payVaultBinding        PayVaultBinding?
   vaultAgent             VaultAgent?
+  gasTopUps              GasTopUp[]
   payees                 Payee[]
   vendorBills            VendorBill[]
   vaultInvoices          VaultInvoice[]
@@ -1167,4 +1168,26 @@ model VaultAgent {
   keyVersion     String
   createdAt      DateTime     @default(now())
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+}
+
+enum GasTopUpStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+  UNKNOWN
+}
+
+/// CELO the funder sent to a business agent for gas (ADR-0024). Caps are counted from these rows.
+model GasTopUp {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  agentAddress   String
+  amountWei      Decimal        @db.Decimal(78, 0)
+  txHash         String         @unique
+  status         GasTopUpStatus @default(PENDING)
+  sentAt         DateTime
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, sentAt])
+  @@index([sentAt])
 }

@@ -243,6 +243,7 @@ function fixture(
           CELO_VAULT_FACTORY: `0x${'f'.repeat(40)}`,
           CELO_USDC_ADDRESS: token,
           VAULT_AGENT_PRIVATE_KEY: `0x${'1'.repeat(64)}`,
+          GAS_FUNDER_PRIVATE_KEY: `0x${'4'.repeat(64)}`,
           FEATURE_PAYROLL_BATCH_PAYOUT: 'true',
         }
       : {}),

@@ -24,6 +24,7 @@ import { LedgerService } from '../src/treasury/ledger.service.js';
 import { PrismaLedgerStore } from '../src/treasury/prisma-ledger.store.js';
 import { LocalKeystoreSigner } from '../src/vault/agent-keys.js';
 import { AgentNonces } from '../src/vault/agent-nonce.js';
+import { GasTopUps } from '../src/vault/gas-topup.js';
 import { PrismaVaultStore } from '../src/vault/prisma-vault.store.js';
 import {
   ViemVaultChain,
@@ -56,6 +57,8 @@ const owner = account(0);
 const agent = account(1);
 const supplier = account(2);
 const attacker = account(3);
+// Coffer's gas funder (ADR-0024); account 4 and 5 are a supplier and a customer.
+const funder = account(6);
 const lower = (address: string) => address.toLowerCase() as Address;
 
 function artifact(file: string, name: string) {
@@ -102,6 +105,7 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
   let processor: VaultOutboxProcessor;
   let signer: LocalKeystoreSigner;
   let nonces: AgentNonces;
+  let gas: GasTopUps;
   let makeProcessor: (chainOverride: VaultChain) => VaultOutboxProcessor;
 
   async function deploy(abi: Abi, bytecode: Hex, args: unknown[] = []) {
@@ -216,6 +220,7 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
       CELO_VAULT_FACTORY: factory,
       CELO_USDC_ADDRESS: token,
       ENCRYPTION_KEY_BASE64: Buffer.alloc(32, 3).toString('base64'),
+      GAS_FUNDER_PRIVATE_KEY: toHex(funder.getHdKey().privateKey!),
       VAULT_AGENT_PRIVATE_KEY: agentKey,
     });
     const assets = new AssetRegistry();
@@ -268,6 +273,7 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
     realChain = new ViemVaultChain({ rpcUrl: RPC, chainId: CHAIN_ID });
     signer = new LocalKeystoreSigner(environment);
     nonces = new AgentNonces(environment);
+    gas = new GasTopUps(environment, realChain, nonces);
     service = new VaultService(store, assets, environment, realChain, signer);
     makeProcessor = (c) =>
       new VaultOutboxProcessor(
@@ -280,6 +286,7 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
         service,
         signer,
         nonces,
+        gas,
       );
     processor = makeProcessor(realChain);
   }, 120_000);
@@ -289,6 +296,7 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
     await store?.onModuleDestroy();
     await signer?.onModuleDestroy();
     await nonces?.onModuleDestroy();
+    await gas?.onModuleDestroy();
     await ledgerStore?.onModuleDestroy?.();
     await prisma.$disconnect();
   });
@@ -599,10 +607,8 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
     const businessAgent = before.agentAddress!;
     expect(businessAgent).not.toBe(lower(agent.address));
 
-    await ownerWallet.sendTransaction({
-      to: businessAgent,
-      value: 10n ** 18n,
-    });
+    // No manual funding: the funder tops the new agent up before its first transaction.
+    expect(await publicClient.getBalance({ address: businessAgent })).toBe(0n);
     await write('setAgent', vault, vaultArtifact.abi, [businessAgent]);
     expect((await service.overview(organizationId)).agentRotationNeeded).toBe(
       false,
@@ -626,5 +632,15 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
       hash: paid.paidTxHash as Hex,
     });
     expect(lower(sent.from)).toBe(businessAgent);
+    const topUps = await prisma.gasTopUp.findMany({
+      where: { organizationId },
+    });
+    expect(topUps).toHaveLength(1);
+    expect(
+      lower(
+        (await publicClient.getTransaction({ hash: topUps[0]!.txHash as Hex }))
+          .from,
+      ),
+    ).toBe(lower(funder.address));
   }, 60_000);
 });
