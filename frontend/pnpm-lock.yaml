@@ -15,9 +15,6 @@ importers:
 
   .:
     dependencies:
-      '@hot-labs/near-connect':
-        specifier: 0.11.4
-        version: 0.11.4
       '@privy-io/js-sdk-core':
         specifier: 0.72.1
         version: 0.72.1(viem@2.56.0(bufferutil@4.1.0)(typescript@6.0.3)(utf-8-validate@5.0.10)(zod@4.6.7))
@@ -42,9 +39,6 @@ importers:
       function-call-key-plugin:
         specifier: 2.1.0
         version: 2.1.0(@hot-labs/near-connect@0.11.4)
-      near-api-js:
-        specifier: 7.4.0
-        version: 7.4.0
       next:
         specifier: 16.5.0
         version: 16.5.0(@babel/core@7.29.7)(@playwright/test@1.64.1)(@types/node@26.6.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

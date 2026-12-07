@@ -160,7 +160,7 @@ export function Workspace({
     mode === "demo"
       ? initialDemo()
       : {
-          workspace: organizationName ?? "NEAR workspace",
+          workspace: organizationName ?? "Coffer workspace",
           reducedMotion: false,
           invoices: [],
           approvals: [],
@@ -291,7 +291,7 @@ export function Workspace({
                 <br />
                 {mode === "demo"
                   ? "This sample workspace is yours to explore."
-                  : "Signed in with a verified NEAR account."}
+                  : "Signed in with your Privy account."}
               </p>
               {availablePages.some((page) => page.id === "cfo") && (
                 <Link href={href("cfo")} onClick={() => setMenu(false)}>

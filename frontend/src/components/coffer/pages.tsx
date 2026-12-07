@@ -721,9 +721,9 @@ function Treasury() {
       </div>
       <div className="asset-strip">
         <div>
-          <span className="token-icon">N</span>
+          <span className="token-icon">C</span>
           <div>
-            <strong>NEAR testnet</strong>
+            <strong>Celo Sepolia</strong>
             <small>Wallet not connected</small>
           </div>
           <Badge>Not verified</Badge>
@@ -1749,7 +1749,7 @@ function Settings() {
             <li>No funds are held or transferred.</li>
             <li>No live AI or external service is called.</li>
             <li>Reviews are local simulations.</li>
-            <li>The authenticated shell uses verified NEAR wallet sessions.</li>
+            <li>The signed-in workspace uses Privy sign-in with a Celo wallet.</li>
           </ul>
           <Link href="/" className="text-link">
             Back to the beginning <Icon name="arrow" size={17} />

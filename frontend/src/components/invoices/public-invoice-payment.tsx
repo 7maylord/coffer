@@ -208,7 +208,7 @@ export function PublicInvoicePayment({ publicToken }: { publicToken: string }) {
       </main>
     );
 
-  const decimals = invoice.currency === "near:testnet:native" ? 24 : 6;
+  const decimals = 6;
   return (
     <main className="payer-page">
       <nav className="payer-nav">

@@ -158,7 +158,7 @@ function InvitationAcceptance({
       toast.success("Workspace joined.");
     } catch {
       setFailure(
-        "This invitation could not be accepted. It may have expired, already been used, or belong to another NEAR account.",
+        "This invitation could not be accepted. It may have expired, already been used, or belong to another email address.",
       );
     } finally {
       setBusy(false);

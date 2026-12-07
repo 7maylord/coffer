@@ -104,7 +104,7 @@ export function Landing() {
           <span className="ribbon-star">✳</span>
           <span>ALWAYS YOUR CALL.</span>
           <span className="ribbon-star">✳</span>
-          <span>BUILT ON NEAR.</span>
+          <span>BUILT ON CELO.</span>
         </div>
         <section className="possibilities section-wrap" id="possibilities">
           <div className="section-intro" data-reveal>
