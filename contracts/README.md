@@ -14,9 +14,7 @@ pnpm contracts:evm:test
 ```
 
 Payroll needs no contract: the employer's Privy wallet sends ERC-20 transfers
-and the backend verifies each finalized transfer. The NEAR policy, factory and
-test-token packages were removed by
-[ADR-0022](../docs/adr/0022-remove-near.md); they remain in git history.
+and the backend verifies each finalized transfer.
 
 All contract packages are distributed under the repository's
 [MIT License](../LICENSE).

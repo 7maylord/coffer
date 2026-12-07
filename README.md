@@ -126,31 +126,16 @@ Supported scenarios are `success`, `refund`, `unknown`, `partial_deposit`, `expi
 - salary values are encrypted in the synthetic seed; the ephemeral seed key is discarded
 - PostgreSQL settlement persistence, the transactional outbox, and reconciliation are authoritative; wallet or frontend success text is never settlement evidence
 
-The [documentation index](docs/README.md) links the product plan, provider
-matrix, architecture decisions, evidence, pitch, and submission material.
+Architecture decisions are in [`docs/adr/`](docs/adr/); the current design is ADR-0020 to ADR-0023.
 
-The selected delivery sequence and milestone gates are documented in [`docs/implementation-plan.md`](docs/implementation-plan.md). Contract-first scope and its non-custodial boundary are recorded in [`docs/adr/0002-contract-first-delivery.md`](docs/adr/0002-contract-first-delivery.md). The move from NEAR to Celo is recorded in [`docs/adr/0022-remove-near.md`](docs/adr/0022-remove-near.md).
+## License
 
-## Hackathon, provenance, and license
-
-Coffer was built for **NEAR Hackathon 2026**. The project’s core product,
-frontend, API, contracts, and integration work are in this repository. The
-initial repository foundation was committed on October 22, 2026; the complete
-commit history is available for review. We use open-source libraries and
-developer AI assistance in the normal course of development; all project source
-and integration code is reviewable here.
-
-This project is available under the [MIT License](LICENSE). The NEAR Hackathon
-rules permit any license and specifically identify MIT as acceptable; the
-repository must remain public through judging. See [HACKATHON.md](HACKATHON.md)
-and the [submission checklist](docs/submission-checklist.md) for the remaining
-owner-controlled submission checks.
+This project is available under the [MIT License](LICENSE).
 
 ## Scope and safety
 
 Coffer is non-custodial: the API does not retain user wallet keys and no AI
 output can create an unrestricted transfer. Network execution, provider
 credentials, and production rollout remain deliberately gated through
-environment configuration and human authorization. See the documented
-provider boundaries in [docs/provider-matrix.md](docs/provider-matrix.md) and
-the technical requirements in [COFFER_PRD_TRD.md](COFFER_PRD_TRD.md).
+environment configuration and human authorization. See the technical requirements in
+[COFFER_PRD_TRD.md](COFFER_PRD_TRD.md).

@@ -3,12 +3,11 @@
 - **Status:** Accepted
 - **Date:** 2026-12-05
 - **Requirements:** FR-AGT-*, FR-PAY-004/005/006, FR-AUD-001
-- **Supersedes (in later slices):** ADR-0003, ADR-0013, ADR-0017, ADR-0018, ADR-0019 — NEAR is being dropped
 - **Gate:** anvil evidence plus a Celo Sepolia (testnet) deployment; no mainnet deployment is implied
 
 ## Context
 
-Coffer is moving from a NEAR hackathon build to a product on Celo. Before
+Coffer runs on Celo. Before
 this ADR, agent autonomy was enforced only by Coffer's API: agents proposed
 and a human signed every payment. A product claiming "bounded autonomous
 agents" needs the bound enforced by a contract the server cannot argue with.
@@ -64,7 +63,6 @@ mainnet with `PayVault` and `InvoiceBook`. Coffer derives its vault from them.
 - Slice 1 uses one server agent key from env on testnet only. Ceiling: a
   leaked key can pay owner-approved payees for booked bills up to each vault's
   weekly cap. Per-organization keys in a KMS are required before mainnet.
-- NEAR code stays in place until slice 2 removes it (auth moves to SIWE).
 - No protocol fee is charged.
 - An autopay-eligible payee must be allowed in two places: on-chain
   (`setPayee`) and in the active Coffer policy's recipient commitments. This is
@@ -77,7 +75,7 @@ mainnet with `PayVault` and `InvoiceBook`. Coffer derives its vault from them.
   Circle's official address list at deploy time, never from memory.
 - **Deployed to Celo Sepolia on 2026-12-06:** factory
   `0x82cE012544F85E33930C5272bdeAE76736A8F22b`, USDC
-  `0x01C5C0122039549AD1493B8220cABEdD739BC44E`. Evidence and transaction
-  hashes are in `docs/provider-matrix.md`.
+  `0x01C5C0122039549AD1493B8220cABEdD739BC44E`. Transaction hashes are in
+  git history.
 - Open invoices are re-checked with one status read each per 15-second sweep;
   switch to a cursor over `InvoicePaid` logs when there are hundreds.

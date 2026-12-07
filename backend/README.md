@@ -63,8 +63,7 @@ shared directly across the Vercel/Railway origins.
 Invoices are paid into and bills paid from a per-business Celo vault
 (ADR-0020). Payroll is paid as ERC-20 transfers from the employer's Privy
 wallet; the backend credits a line only after verifying the finalized transfer
-on chain (ADR-0022). The NEAR contracts, transfer adapter and Intents
-integration were removed and remain in git history.
+on chain (ADR-0022).
 
 ## Local setup
 

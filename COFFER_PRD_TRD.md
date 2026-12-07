@@ -5,7 +5,7 @@
 **Research checkpoint:** 2026-10-26; revised 2026-12-07 (Africa/Lagos, UTC+1)  
 **Document status:** Proposed architecture and acceptance contract, **not deployed software**  
 **Primary audience:** founders, engineering, product/design, security reviewers, OpenAI Codex, Anthropic Claude Code  
-**Development horizon:** MVP built during the NEAR Hackathon (November 1–14, 2026), moved to Celo in December 2026, then production hardening and full product
+**Development horizon:** MVP built November 2026, moved to Celo in December 2026, then production hardening and full product
 
 > **Operating principle:** Build one coherent financial operating system, not disconnected demos. Prove one end-to-end, policy-governed workflow first; preserve the production architecture and expand behind feature flags. Never advertise confidentiality, non-custody, compliance, or automatic execution beyond what is implemented and verified.
 
@@ -31,7 +31,7 @@
 | ADR-005 | Off-chain financial ledger + audited event trail; Solidity contracts only where on-chain enforcement is required (the bounded-autopay vault) | Avoid unnecessary contracts and confusing public-chain storage with privacy | On-chain enforcement genuinely required |
 | ADR-006 | Privacy is layered: DB encryption and access controls; no salary data is sent to any LLM; on-chain payouts are public | No single system hides all data, and no attested inference is in use | A verified confidential-inference provider is adopted by ADR |
 | ADR-007 | Capability coverage (section 2.1) is a **product architecture goal**; minimum demo must meaningfully prove core flow, not pretend all modules are production-ready | Scope realism | New time/team evidence |
-| ADR-008 | Compliance is launch-gated by jurisdiction, fund flow, custody and customer type | Hackathon prototype != regulated payments business | Licensed/compliant partner and counsel sign-off |
+| ADR-008 | Compliance is launch-gated by jurisdiction, fund flow, custody and customer type | Prototype != regulated payments business | Licensed/compliant partner and counsel sign-off |
 
 ---
 
@@ -86,7 +86,7 @@
 
 ## 2. Delivery context, capabilities and evidence
 
-Coffer's MVP was built for the NEAR Hackathon (November 2026); that submission and its evidence are history in `HACKATHON.md` and `docs/`. From December 2026 Coffer runs on **Celo**: ADR-0020 (bounded-autopay vault), ADR-0021 (Privy login), ADR-0022 (NEAR removed; EVM approvals; payroll as Celo token transfers) and ADR-0023 (DeepSeek AI CFO; payroll AI removed). Do **not** ask agents to submit, post, publish repositories, or transfer funds without explicit owner approval.
+Coffer runs on **Celo**: ADR-0020 (bounded-autopay vault), ADR-0021 (Privy login), ADR-0022 (NEAR removed; EVM approvals; payroll as Celo token transfers) and ADR-0023 (DeepSeek AI CFO; payroll AI removed). Do **not** ask agents to submit, post, publish repositories, or transfer funds without explicit owner approval.
 
 ### 2.1 Product capabilities and genuine evidence
 
@@ -345,8 +345,7 @@ coffer/
 │   └── evm/                   # Foundry: CofferPayVault, CofferVaultFactory
 ├── docs/
 │   ├── adr/
-│   ├── api/openapi.json
-│   └── threat-model.md
+│   └── api/openapi.json
 └── .github/workflows/
 ```
 
@@ -698,7 +697,7 @@ Do not silently widen scope or perform live signing/transfers.
 - Email provider credentials for login/invoices; configure sandbox sending until legal notices and identity are in place.
 - Error tracking/monitoring credentials in server environment only.
 
-**Provider capability preflight:** for every live provider record API base URL, current docs link, official SDK/version if any, credentials/access, supported regions/tokens/chains, minimum payment amount, quota, pricing, refund path, outages and settlement status semantics in `docs/provider-matrix.md` before coding the adapter.
+**Provider capability preflight:** for every live provider record API base URL, current docs link, official SDK/version if any, credentials/access, supported regions/tokens/chains, minimum payment amount, quota, pricing, refund path, outages and settlement status semantics in the provider's ADR before coding the adapter.
 
 ### 9.9 Environment variable contract
 
@@ -831,7 +830,6 @@ The agent must add a root `README.md` explaining which URLs to open and how to r
 
 | When | Slice | Record |
 |---|---|---|
-| Nov 1–14, 2026 | MVP built for the NEAR Hackathon (mock settlement, NEAR testnet, NEAR AI) | `HACKATHON.md`, `docs/implementation-plan.md` |
 | Dec 2026 — slice 1 | Celo bounded-autopay vault, invoices and bills | ADR-0020 |
 | Dec 2026 — slice 2a | Privy login with verified EVM wallets | ADR-0021 |
 | Dec 2026 — slice 2b | NEAR removed; EVM-wallet approvals; payroll as Celo token transfers | ADR-0022 |
@@ -852,7 +850,7 @@ The agent must add a root `README.md` explaining which URLs to open and how to r
 7. Show settlement status progression, refunds/failures, event audit trail, test results and Celo Sepolia explorer links.
 8. Explain specifically where Celo, Privy and DeepSeek are used; don't misrepresent outsourced components as Coffer's own cryptographic protocol.
 
-**Evaluation evidence table:** for each claimed capability show feature, 1-minute proof segment, automated test ID, provider dependency, source/explorer link, and limitation. Store in `docs/demo-script.md`.
+**Evaluation evidence table:** for each claimed capability show feature, 1-minute proof segment, automated test ID, provider dependency, source/explorer link, and limitation. Store it with the release evidence.
 
 ### 10.5 Feature flags and fallback strategy
 
