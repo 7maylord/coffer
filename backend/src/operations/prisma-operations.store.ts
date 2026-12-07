@@ -601,7 +601,7 @@ function financeAgentSteps(
     {
       code: 'INFERENCE',
       status: inferenceStatus,
-      title: 'Private inference verification',
+      title: 'Model output validation',
       detail:
         value.inference.errorCode ??
         (value.inference.status === 'VERIFIED'
