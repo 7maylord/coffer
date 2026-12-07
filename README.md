@@ -13,24 +13,20 @@ budgets, recipient allowlists, approval quorum, and expiry before an authorized
 person can sign an external transaction. AI never receives a wallet key, cannot
 change policy, cannot approve its own proposal, and cannot move money by itself.
 
-## Why NEAR
+## Why Celo
 
-Coffer uses NEAR as the trust layer for an AI-native business:
+Coffer settles on Celo (see [ADR-0022](docs/adr/0022-remove-near.md)):
 
-- **NEAR wallets and NEP-413 authentication** give each business user a
-  cryptographic identity and retain user-controlled signing for consequential
-  actions.
+- **Privy wallets** give each business user a sign-in and an EVM wallet; every
+  approval is bound to a wallet the session proved it holds.
 - **NEAR AI Cloud powers the AI CFO**: it produces constrained, schema-checked
   financial recommendations from a minimal authorized context. Coffer verifies
   the configured provider-TEE evidence and approved deployment identity before
   accepting an inference result; an AI recommendation is still never payment
   authority.
-- **NEAR policy contracts** bind immutable proposal digests and distinct
-  approvers. A factory creates an isolated policy instance for each business,
-  without placing treasury balances, salary records, or keys on-chain.
-- **NEAR Intents** is Coffer’s cross-chain execution interface: current asset
-  discovery, quoted outcomes, deposit instructions, status tracking, and
-  reconciliation are kept behind a typed settlement adapter.
+- **Celo vault contracts** receive invoice payments and pay bills; payroll is
+  paid as ERC-20 transfers from the employer's wallet, credited only after the
+  backend verifies the finalized transfer on chain.
 
 The result is autonomy in operations—not autonomous custody. Coffer helps a
 business act faster while preserving a clear, auditable human and policy
@@ -42,20 +38,17 @@ boundary around money.
 | --- | --- |
 | `frontend/` | Next.js workspace for invoice, treasury, payroll, AI CFO, policy, and audit workflows. |
 | `backend/` | NestJS API, tenant-scoped ledger, deterministic policy engine, reconciliation, API-owned outbox processing, and provider adapters. |
-| `contracts/` | Rust NEAR policy, per-business policy factory, and a valueless test-token package. |
+| `contracts/` | Solidity (Foundry) Celo vault and vault factory. |
 | `docs/` | Architecture decisions, API contract, runbooks, demo narrative, evidence, and submission material. |
 
-The repository includes reproducible policy, factory, and valueless `ctUSD`
-contracts deployed on NEAR testnet. The documented settlement proof verifies
-wallet-signed testnet actions and final chain evidence before an invoice or
-ledger can be credited. Demo payroll data is synthetic.
+Demo payroll data is synthetic.
 
 ## Requirements
 
 - Node.js 24.22.1 (`nvm use` reads `.nvmrc`)
 - pnpm 10.25.0
 - Docker with Compose
-- Rust 1.93.1 and `cargo-near` 0.22.0 for the contract packages
+- Foundry for the Solidity contracts
 
 ## Run locally
 
@@ -75,8 +68,8 @@ pnpm dev
 
 Open the frontend at `http://localhost:3000` and the API at
 `http://localhost:4000`. `/demo/overview` is the public synthetic demo;
-`/overview` starts the NEAR testnet wallet-authenticated workspace. Privy is
-optional and needs only `NEXT_PUBLIC_PRIVY_APP_ID` in `frontend/.env.local`.
+`/overview` starts the Privy-authenticated workspace; it needs
+`NEXT_PUBLIC_PRIVY_APP_ID` in `frontend/.env.local`.
 The versioned API contract is `docs/api/openapi.json`.
 
 Local infrastructure uses PostgreSQL on port `5433` and Redis on `6379` by default. Both ports can be changed through `.env`.
@@ -96,12 +89,8 @@ pnpm test:integration
 pnpm test:e2e
 pnpm test:e2e:fullstack
 pnpm build
-pnpm contracts:fmt
-pnpm contracts:lint
-pnpm contracts:interface-test
-pnpm contracts:test
-pnpm contracts:check
-pnpm contracts:build
+pnpm contracts:evm:fmt
+pnpm contracts:evm:test
 ```
 
 `test:e2e:fullstack` starts the real frontend and backend on loopback, creates
@@ -113,68 +102,16 @@ moves testnet/mainnet funds.
 ## Invite employees
 
 1. Sign in as the workspace owner and open **Settings**.
-2. Enter the employee's exact verified NEAR account and create the invitation.
+2. Enter the employee's email address and create the invitation.
 3. Send the displayed single-use link only to that employee. It expires after
    24 hours; its secret stays in the URL fragment rather than server logs.
-4. The employee opens the link, signs in with the targeted wallet, and accepts.
-   Another wallet, an expired link, or a reused link is rejected.
+4. The employee opens the link, signs in with the targeted email, and accepts.
+   Another account, an expired link, or a reused link is rejected.
 5. The owner can remove any non-owner member from the same Settings page.
 
 There is no email delivery provider yet. Coffer returns the link once and stores
 only its SHA-256 digest. The employee role exposes only the self-scoped payroll
 surface; it cannot import, approve, or execute payroll.
-
-## NEAR testnet deployment
-
-| Contract | Account | Reproducible NEAR code hash |
-|---|---|---|
-| Policy commitments | `policy.olymight.testnet` | `EtQLEkEdF82iifMe68RdFBYC4YWPh3oGMskuM2w7AhJj` |
-| Per-business policy factory | `factory.olymight.testnet` | `E39mq9jbJTMyqK82oxsGks78bw5n7JpmCxz1cC1RroLZ` |
-| Valueless test token | `ctusd.olymight.testnet` | `9ErFRZL31aDUPy6nBfztaCySidVzZsZsoyqP5x9NoM12` |
-
-The policy contract is configured with a 2-of-2 **test-key** quorum using
-`olymight.testnet` and `olumight.testnet`. Both keys have one operator, so this
-tests distinct cryptographic approvals but is not production segregation of
-duties. The token's canonical identity is
-`near:testnet:nep141:ctusd.olymight.testnet`; 10,000 ctUSD were minted and a
-1 ctUSD registration/transfer smoke test succeeded. ctUSD has no monetary value
-and is not USDC or a NEAR Intents asset.
-
-A second, deliberately minimal transfer of one atomic ctUSD unit was finalized
-in testnet transaction
-[`4J4xcE7pCYZGMy29zBGUVehpnDQyi6Ft7KxrXXKZ5dWn`](https://explorer.testnet.near.org/transactions/4J4xcE7pCYZGMy29zBGUVehpnDQyi6Ft7KxrXXKZ5dWn).
-Coffer independently verified its exact action, receipts and NEP-297 event and
-stored immutable evidence. This is direct-adapter proof, not a completed
-browser payroll payout.
-
-Deployment transactions and byte-for-byte artifact verification are recorded
-in [`contracts/near-policy/ARTIFACTS.md`](contracts/near-policy/ARTIFACTS.md),
-[`contracts/policy-factory/ARTIFACTS.md`](contracts/policy-factory/ARTIFACTS.md),
-and [`contracts/test-token/ARTIFACTS.md`](contracts/test-token/ARTIFACTS.md).
-
-## Next: first per-business instance
-
-The backend exposes owner-only preparation, sponsored-call preview, and verified
-binding for the deployed factory. It does not hold the provisioner key or
-broadcast transactions. The next testnet slice is:
-
-1. create a synthetic business, activate its first policy, and verify the two
-   approver wallets;
-2. request its canonical deployment preview, manually sign it as the scoped
-   provisioner, wait for `Active`, and bind the locked instance;
-3. expose an idempotent API that returns a canonical native-NEAR or ctUSD wallet
-   transaction without receiving a private key;
-4. let the frontend wallet sign and broadcast that exact transaction;
-5. submit only its transaction hash to the backend, which independently checks
-   finality, signer, receiver, amount, token code/metadata, action, receipts,
-   and NEP-141 event before posting the ledger or marking an invoice paid (the
-   direct invoice flow now implements this step); and
-6. add API and browser E2E coverage for success, mismatch, replay, unknown RPC
-   status, unregistered receiver, and failed receipts.
-
-Keep `LIVE_TRANSFERS_ENABLED=false` and
-`NEAR_TESTNET_TRANSFERS_ENABLED=false` outside the short, explicitly reviewed
-test window. The public contract identifiers in `.env.example` are not secrets.
 
 ## Mock settlement
 
@@ -186,7 +123,6 @@ Supported scenarios are `success`, `refund`, `unknown`, `partial_deposit`, `expi
 
 - `SETTLEMENT_MODE=mock`
 - `LIVE_TRANSFERS_ENABLED=false`
-- `NEAR_TESTNET_TRANSFERS_ENABLED=false`
 - no provider credentials in the browser or repository
 - salary values are encrypted in the synthetic seed; the ephemeral seed key is discarded
 - PostgreSQL settlement persistence, the transactional outbox, and reconciliation are authoritative; wallet or frontend success text is never settlement evidence
@@ -194,7 +130,7 @@ Supported scenarios are `success`, `refund`, `unknown`, `partial_deposit`, `expi
 The [documentation index](docs/README.md) links the product plan, provider
 matrix, architecture decisions, evidence, pitch, and submission material.
 
-The selected delivery sequence and milestone gates are documented in [`docs/implementation-plan.md`](docs/implementation-plan.md). Contract-first scope and its non-custodial boundary are recorded in [`docs/adr/0002-contract-first-delivery.md`](docs/adr/0002-contract-first-delivery.md). Direct NEAR testnet settlement and the separate valueless NEP-141 test asset are recorded in [`docs/adr/0003-testnet-payment-fallback.md`](docs/adr/0003-testnet-payment-fallback.md) and [`docs/adr/0004-test-token.md`](docs/adr/0004-test-token.md).
+The selected delivery sequence and milestone gates are documented in [`docs/implementation-plan.md`](docs/implementation-plan.md). Contract-first scope and its non-custodial boundary are recorded in [`docs/adr/0002-contract-first-delivery.md`](docs/adr/0002-contract-first-delivery.md). The move from NEAR to Celo is recorded in [`docs/adr/0022-remove-near.md`](docs/adr/0022-remove-near.md).
 
 ## Hackathon, provenance, and license
 

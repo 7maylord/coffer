@@ -99,24 +99,6 @@ jobs:
       - run: pnpm --dir backend test:performance
       - run: pnpm --dir backend audit --audit-level high
 
-  contracts:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: 1.93.1
-          targets: wasm32-unknown-unknown
-          components: rustfmt, clippy
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24.22.1
-      - run: cargo fmt --manifest-path contracts/near-policy/Cargo.toml --check
-      - run: cargo fmt --manifest-path contracts/test-token/Cargo.toml --check
-      - run: cargo fmt --manifest-path contracts/policy-factory/Cargo.toml --check
-      - run: cargo clippy --manifest-path contracts/near-policy/Cargo.toml --all-targets --locked -- -D warnings
-      - run: cargo clippy --manifest-path contracts/test-token/Cargo.toml --all-targets --locked -- -D warnings
-      - run: cargo clippy --manifest-path contracts/policy-factory/Cargo.toml --all-targets --locked -- -D warnings
   contracts-evm:
     runs-on: ubuntu-latest
     steps:
