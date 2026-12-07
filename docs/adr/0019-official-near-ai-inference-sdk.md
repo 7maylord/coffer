@@ -1,6 +1,6 @@
 # ADR-0019: Official NEAR AI SDK for verified private payroll analysis
 
-- Status: accepted for gated testnet integration
+- Status: superseded by ADR-0023
 - Date: 2026-11-10
 - Related: COF-502, FR-PRV-004–007, FR-AI-004–006, T-PRV-07/08,
   ADR-0010, Gate G4
