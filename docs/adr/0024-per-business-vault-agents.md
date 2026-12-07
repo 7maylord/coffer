@@ -32,11 +32,15 @@ nonce and only one may run.
    broadcasts. The next signer's read then includes that transaction, so
    several processor instances may run. No nonce is stored: a broadcast the node
    never took leaves no gap, because the next signer reuses its nonce.
-4. **Coffer pays the agents' gas.** A funder key (`GAS_FUNDER_PRIVATE_KEY`)
+   A signer that runs past a 40-second deadline records its hash but does not
+   broadcast, because the database may have released the lock; that hash ends
+   UNKNOWN for an operator.
+4. **Coffer pays the agents' gas.** An optional funder key (`GAS_FUNDER_PRIVATE_KEY`)
    sends CELO to a business agent whose balance is below a minimum, only when
    that agent is the on-chain agent of a bound, factory-verified vault. At most
    one top-up is pending per agent, and per-organization and global daily caps,
-   counted from the database, bound the funder's spend.
+   counted from the database, bound the funder's spend. Without a funder, or at
+   a cap, a low agent waits instead of sending a transaction that would fail.
 
 ## Consequences
 
