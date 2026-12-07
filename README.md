@@ -19,11 +19,10 @@ Coffer settles on Celo (see [ADR-0022](docs/adr/0022-remove-near.md)):
 
 - **Privy wallets** give each business user a sign-in and an EVM wallet; every
   approval is bound to a wallet the session proved it holds.
-- **NEAR AI Cloud powers the AI CFO**: it produces constrained, schema-checked
-  financial recommendations from a minimal authorized context. Coffer verifies
-  the configured provider-TEE evidence and approved deployment identity before
-  accepting an inference result; an AI recommendation is still never payment
-  authority.
+- **The AI CFO runs on DeepSeek** (or a deterministic mock): it proposes
+  schema-checked allocations from a minimal authorized context. Its output is
+  not attested and never payment authority; no salary data is sent to any model
+  (see [ADR-0023](docs/adr/0023-deepseek-cfo.md)).
 - **Celo vault contracts** receive invoice payments and pay bills; payroll is
   paid as ERC-20 transfers from the employer's wallet, credited only after the
   backend verifies the finalized transfer on chain.
