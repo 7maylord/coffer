@@ -29,9 +29,6 @@ export default defineConfig({
         REDIS_URL: "redis://localhost:6379",
         SETTLEMENT_MODE: "mock",
         LIVE_TRANSFERS_ENABLED: "false",
-        NEAR_TESTNET_TRANSFERS_ENABLED: "false",
-        NEAR_INTENTS_DRY_QUOTES_ENABLED: "false",
-        NEAR_INTENTS_WET_QUOTES_ENABLED: "false",
       },
     },
     {
