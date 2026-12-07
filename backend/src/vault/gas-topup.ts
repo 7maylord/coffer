@@ -74,7 +74,7 @@ export class GasTopUps implements OnModuleDestroy {
           amount,
           nonce,
         );
-        await this.prisma.gasTopUp.create({
+        const row = await this.prisma.gasTopUp.create({
           data: {
             organizationId,
             agentAddress: agent,
@@ -83,7 +83,11 @@ export class GasTopUps implements OnModuleDestroy {
             sentAt: now,
           },
         });
-        if (!stillLocked()) return 'WAIT';
+        if (!stillLocked()) {
+          // Never broadcast, so it can never land: it must not count toward the caps.
+          await this.settle(row.id, 'FAILED');
+          return 'WAIT';
+        }
         try {
           await this.chain.broadcast(raw);
         } catch {

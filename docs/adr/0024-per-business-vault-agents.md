@@ -50,6 +50,10 @@ nonce and only one may run.
   persistent key encryption key.
 - The funder is a new hot key. A leak loses its balance, and the caps only bound
   what Coffer itself sends. Keep it funded with small testnet amounts.
+- Any business that binds a vault is funded. A self-registered business can
+  spend its own daily cap through bill traffic, and enough of them can exhaust
+  the global cap for everyone. A per-business funding entitlement is a product
+  decision to make before real money.
 - The node's pending count is trusted. A load-balanced RPC whose nodes lag can
   hand out one nonce twice; only one of the two transactions can mine, and the
   other ends UNKNOWN for an operator. No double spend, but a stall. Use a single

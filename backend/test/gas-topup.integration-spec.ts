@@ -98,6 +98,26 @@ describe('GasTopUps (Postgres)', () => {
     expect(sent).toEqual([]);
   });
 
+  // Past the lock deadline the top-up is never broadcast, so it can't land and must not eat the caps.
+  it('does not count a top-up it never broadcast', async () => {
+    const { chain, org, agent } = await setup();
+    const late = {
+      withNonce: (
+        _c: number,
+        _a: string,
+        pending: () => Promise<number>,
+        send: (n: number, stillLocked: () => boolean) => Promise<unknown>,
+      ) => pending().then((n) => send(n, () => false)),
+    } as unknown as AgentNonces;
+    const gas = new GasTopUps(env(), chain, late);
+    closers.push(gas);
+    expect(await gas.ensure(org, agent)).toBe('WAIT');
+    const [row] = await prisma.gasTopUp.findMany({
+      where: { organizationId: org },
+    });
+    expect(row!.status).toBe('FAILED');
+  });
+
   it('sends nothing while the agent has enough gas', async () => {
     const { gas, org, agent, balances, sent } = await setup();
     balances.set(agent, 50n);
