@@ -152,6 +152,7 @@ export class VaultService {
     if (!this.chain || !this.signer || !this.environment.ENCRYPTION_KEY_BASE64)
       return {
         agentAddress: null,
+        agentBalanceWei: null,
         onChainAgent: null,
         agentRotationNeeded: false,
       };
@@ -164,8 +165,14 @@ export class VaultService {
           .then((state) => state.agent)
           .catch(() => null)
       : null;
+    // Its gas, in wei as a decimal string; null when the chain cannot be read.
+    const agentBalanceWei = await this.chain
+      .nativeBalance(agentAddress)
+      .then((balance) => balance.toString())
+      .catch(() => null);
     return {
       agentAddress,
+      agentBalanceWei,
       onChainAgent,
       // Paused (zero) is the owner's choice; the existing resume button already targets agentAddress.
       agentRotationNeeded:

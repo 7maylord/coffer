@@ -63,6 +63,7 @@ function setup(
     verifySignature: vi.fn(async () => options.signatureValid ?? true),
     token: vi.fn(async () => ({ symbol: 'USDC', decimals: 6 })),
     latestBlock: vi.fn(async () => 1234n),
+    nativeBalance: vi.fn(async () => 7n * 10n ** 16n),
   } as unknown as VaultChain;
   const store = {
     saveBinding: vi.fn(async (input: object) => ({
@@ -232,6 +233,7 @@ describe('VaultService responses', () => {
     vi.mocked(store.binding).mockResolvedValueOnce(boundVault());
     expect(await service.overview(ORG)).toMatchObject({
       agentAddress: BUSINESS_AGENT,
+      agentBalanceWei: '70000000000000000',
       onChainAgent: `0x${'e'.repeat(40)}`,
       agentRotationNeeded: true,
     });
