@@ -9,7 +9,6 @@ describe('environment safety', () => {
     { API_PORT: '1.5' },
     { DATABASE_URL: 'https://example.test' },
     { REDIS_URL: 'file:///tmp/private' },
-    { STRICT_TEE_ATTESTATION: 'false' },
     { FEATURE_PAYROLL_BATCH_PAYOUT: 'true' },
     { FEATURE_MULTI_TENANT_BILLING: 'true' },
   ])('rejects unsupported or unsafe configuration: %o', (input) => {

@@ -51,10 +51,6 @@ const envSchema = z
     AI_CFO_PROVIDER: z.enum(['mock', 'deepseek']).default('mock'),
     FEATURE_PAYROLL_BATCH_PAYOUT: featureFlag,
     FEATURE_MULTI_TENANT_BILLING: disabled,
-    STRICT_TEE_ATTESTATION: z
-      .literal('true')
-      .default('true')
-      .transform(() => true),
     CELO_VAULT_ENABLED: featureFlag,
     CELO_RPC_URL: z.preprocess(
       (value) => (value === '' ? undefined : value),
