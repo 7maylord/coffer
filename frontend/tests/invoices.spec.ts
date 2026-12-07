@@ -15,7 +15,12 @@ async function authenticated(page: Page) {
         userId,
         expiresAt: "2026-11-20T12:00:00.000Z",
         email: null,
-        wallets: [{ network: "eip155", accountId: "0x00000000000000000000000000000000000000a3" }],
+        wallets: [
+          {
+            network: "eip155",
+            accountId: "0x00000000000000000000000000000000000000a3",
+          },
+        ],
         memberships: [{ organizationId: orgId, role: "OWNER" }],
       },
     }),
@@ -258,6 +263,9 @@ test("with a bound vault, staff bill in USDC and the vault is the only possible 
         factoryAddress: `0x${"f".repeat(40)}`,
         tokenAddress: usdcToken,
         agentAddress: `0x${"9".repeat(40)}`,
+        agentBalanceWei: null,
+        onChainAgent: null,
+        agentRotationNeeded: false,
         liveEnabled: true,
       },
     }),

@@ -437,6 +437,13 @@ function VaultPanel({
       <p>
         Vault <code>{vault}</code> · owner <code>{binding.ownerAddress}</code>
       </p>
+      {overview.agentAddress && (
+        <p className="muted">
+          Agent <code>{overview.agentAddress}</code>
+          {overview.agentBalanceWei !== null &&
+            ` · Agent gas: ${formatAtomic(overview.agentBalanceWei, 18)} CELO`}
+        </p>
+      )}
       {canManage && (
         <div className="form-grid">
           <label>
@@ -533,11 +540,15 @@ function VaultPanel({
                       functionName: "setAgent",
                       args: [overview.agentAddress!],
                     }),
-                  "Agent resumed.",
+                  overview.agentRotationNeeded
+                    ? "Vault switched to your business agent."
+                    : "Agent resumed.",
                 )
               }
             >
-              Resume agent
+              {overview.agentRotationNeeded
+                ? "Switch to your business agent"
+                : "Resume agent"}
             </button>
           )}
         </div>

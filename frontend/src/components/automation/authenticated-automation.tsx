@@ -239,7 +239,9 @@ export function AuthenticatedCfo() {
         <div className="custody-truth">
           <span>Model output</span>
           <strong>Not attested</strong>
-          <small>A proposal only; it is never private or payment authority</small>
+          <small>
+            A proposal only; it is never private or payment authority
+          </small>
         </div>
       </section>
 

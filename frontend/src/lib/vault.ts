@@ -105,7 +105,9 @@ export function assertPayrollTransfer(
     call.args[0].toLowerCase() !== line.payoutAccount.toLowerCase() ||
     call.args[1] !== BigInt(line.netAmountAtomic)
   ) {
-    throw new Error("The payout transaction does not match the approved payroll.");
+    throw new Error(
+      "The payout transaction does not match the approved payroll.",
+    );
   }
 }
 

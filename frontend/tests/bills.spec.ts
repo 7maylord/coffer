@@ -18,7 +18,12 @@ async function authenticated(page: Page, role: string) {
         userId,
         expiresAt: "2099-11-02T12:00:00.000Z",
         email: null,
-        wallets: [{ network: "eip155", accountId: "0x00000000000000000000000000000000000000a1" }],
+        wallets: [
+          {
+            network: "eip155",
+            accountId: "0x00000000000000000000000000000000000000a1",
+          },
+        ],
         memberships: [{ organizationId: orgId, role }],
       },
     }),
@@ -38,7 +43,11 @@ async function authenticated(page: Page, role: string) {
   ]);
 }
 
-function overview(bound: boolean, configured = true) {
+function overview(
+  bound: boolean,
+  configured = true,
+  agent: { rotationNeeded?: boolean; balanceWei?: string | null } = {},
+) {
   return {
     binding: bound
       ? {
@@ -64,6 +73,14 @@ function overview(bound: boolean, configured = true) {
     factoryAddress: configured ? `0x${"f".repeat(40)}` : null,
     tokenAddress: configured ? token : null,
     agentAddress: `0x${"9".repeat(40)}`,
+    agentBalanceWei:
+      agent.balanceWei === undefined ? "200000000000000000" : agent.balanceWei,
+    onChainAgent: bound
+      ? agent.rotationNeeded
+        ? `0x${"8".repeat(40)}`
+        : `0x${"9".repeat(40)}`
+      : null,
+    agentRotationNeeded: agent.rotationNeeded ?? false,
     liveEnabled: true,
   };
 }
@@ -112,12 +129,20 @@ const payees = [
 
 async function vault(
   page: Page,
-  options: { bound?: boolean; configured?: boolean } = {},
+  options: {
+    bound?: boolean;
+    configured?: boolean;
+    rotationNeeded?: boolean;
+    balanceWei?: string | null;
+  } = {},
 ) {
   await page.route(`**/api/coffer/v1/orgs/${orgId}/vault`, (route) =>
     route.fulfill({
       status: 200,
-      json: overview(options.bound ?? true, options.configured ?? true),
+      json: overview(options.bound ?? true, options.configured ?? true, {
+        rotationNeeded: options.rotationNeeded,
+        balanceWei: options.balanceWei,
+      }),
     }),
   );
   await page.route(`**/api/coffer/v1/orgs/${orgId}/vault/payees`, (route) =>
@@ -142,6 +167,35 @@ test("the owner sees why a bill waits and can approve it from their wallet", asy
     page.getByRole("button", { name: "Approve and pay" }),
   ).toBeVisible();
   await expect(page.getByText("40 USDC")).toBeVisible();
+});
+
+// ADR-0024: a vault still on the old shared agent is switched by the owner to this business's own.
+test("the owner is asked to switch a vault to the business agent and sees its gas", async ({
+  page,
+}) => {
+  await authenticated(page, "OWNER");
+  await vault(page, { rotationNeeded: true, balanceWei: "50000000000000000" });
+  await page.goto("/bills");
+  await expect(
+    page.getByRole("button", { name: "Switch to your business agent" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Resume agent" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByText("Agent gas: 0.05 CELO")).toBeVisible();
+});
+
+test("a vault on the business agent offers no switch", async ({ page }) => {
+  await authenticated(page, "OWNER");
+  await vault(page);
+  await page.goto("/bills");
+  await expect(
+    page.getByRole("button", { name: "Resume agent" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Switch to your business agent" }),
+  ).toHaveCount(0);
+  await expect(page.getByText("Agent gas: 0.2 CELO")).toBeVisible();
 });
 
 test("a finance admin can add bills but cannot approve payments or confirm addresses", async ({

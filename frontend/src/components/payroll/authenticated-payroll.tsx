@@ -294,9 +294,7 @@ function FinancePayroll() {
     setError("");
     setAnalysis(null);
     try {
-      setAnalysis(
-        await cofferApi.analyzePayroll(organizationId, selected.id),
-      );
+      setAnalysis(await cofferApi.analyzePayroll(organizationId, selected.id));
     } catch (cause) {
       setError(message(cause));
     } finally {

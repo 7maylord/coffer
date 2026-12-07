@@ -25,13 +25,8 @@ function AuthFrame({ children }: PropsWithChildren) {
 }
 
 function SignIn() {
-  const {
-    status,
-    error,
-    privyConfigured,
-    signInWithPrivy,
-    refresh,
-  } = useAuth();
+  const { status, error, privyConfigured, signInWithPrivy, refresh } =
+    useAuth();
   const busy = status === "authenticating";
   return (
     <AuthFrame>
@@ -170,8 +165,8 @@ function InvitationAcceptance({
       <span className="eyebrow">WORKSPACE INVITATION</span>
       <h1>Join your team.</h1>
       <p>
-        Signed in as <strong>{signedInAs(session)}</strong>. The invitation
-        only works for the email address it was sent to.
+        Signed in as <strong>{signedInAs(session)}</strong>. The invitation only
+        works for the email address it was sent to.
       </p>
       <StateToast id="invitation-error" message={failure || error} />
       <div className="auth-actions">

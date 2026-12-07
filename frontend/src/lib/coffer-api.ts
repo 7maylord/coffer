@@ -926,6 +926,13 @@ const vaultOverviewSchema = z
     factoryAddress: evmAddressSchema.nullable(),
     tokenAddress: evmAddressSchema.nullable(),
     agentAddress: evmAddressSchema.nullable(),
+    // ADR-0024: the agent's CELO for gas, in wei as a decimal string.
+    agentBalanceWei: z
+      .string()
+      .regex(/^(0|[1-9][0-9]{0,77})$/)
+      .nullable(),
+    onChainAgent: evmAddressSchema.nullable(),
+    agentRotationNeeded: z.boolean(),
     liveEnabled: z.boolean(),
   })
   .strict();

@@ -1090,8 +1090,8 @@ function Cfo() {
                 </div>
               ))}
               <p className="fine-print">
-                A fixed-rule illustration, not financial advice or model
-                output. No provider has received this data.
+                A fixed-rule illustration, not financial advice or model output.
+                No provider has received this data.
               </p>
               <button className="button dark" disabled={sent} onClick={send}>
                 {sent ? "Sent for review" : "Send to human review"}
@@ -1749,7 +1749,9 @@ function Settings() {
             <li>No funds are held or transferred.</li>
             <li>No live AI or external service is called.</li>
             <li>Reviews are local simulations.</li>
-            <li>The signed-in workspace uses Privy sign-in with a Celo wallet.</li>
+            <li>
+              The signed-in workspace uses Privy sign-in with a Celo wallet.
+            </li>
           </ul>
           <Link href="/" className="text-link">
             Back to the beginning <Icon name="arrow" size={17} />
