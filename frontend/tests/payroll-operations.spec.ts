@@ -20,6 +20,8 @@ const offerId = "13131313-1313-4313-8313-131313131313";
 const purchaseId = "14141414-1414-4414-8414-141414141414";
 const proposalId = "15151515-1515-4515-8515-151515151515";
 const digest = "a".repeat(64);
+const celoToken = `0x${"7".repeat(40)}`;
+const celoAssetId = `eip155:11142220:erc20:${celoToken}`;
 
 async function authenticated(page: Page, role: string) {
   await page.route("**/api/coffer/v1/auth/session", (route) =>
@@ -29,7 +31,7 @@ async function authenticated(page: Page, role: string) {
         userId,
         expiresAt: "2099-11-02T12:00:00.000Z",
         email: null,
-        wallets: [{ network: "testnet", accountId: "owner.testnet" }],
+        wallets: [{ network: "eip155", accountId: "0x00000000000000000000000000000000000000a1" }],
         memberships: [{ organizationId: orgId, role }],
       },
     }),
@@ -47,7 +49,7 @@ function summary(status = "DRAFT") {
     organizationId: orgId,
     reference: "SYNTHETIC-NOV",
     status,
-    assetId: "mock:near:usdc",
+    assetId: "mock:celo:usdc",
     manifestDigest: digest,
     totalGrossAtomic: "1000000",
     totalNetAtomic: "1000000",
@@ -74,7 +76,7 @@ function batch() {
         profile: {
           legalName: "Synthetic Person",
           address: "Synthetic Address",
-          payoutAccount: "employee.testnet",
+          payoutAccount: "0x00000000000000000000000000000000000000e1",
         },
       },
     ],
@@ -184,7 +186,7 @@ async function operationsRoutes(page: Page) {
             reservation: {
               id: reservationId,
               status: "ACTIVE",
-              assetId: "mock:near:usdc",
+              assetId: "mock:celo:usdc",
               amountAtomic: "250",
               expiresAt: "2026-11-21T12:00:00.000Z",
             },
@@ -207,7 +209,7 @@ async function operationsRoutes(page: Page) {
             },
             reconciliation: {
               paymentStatus: "SETTLED",
-              provider: "direct-near-testnet",
+              provider: "celo-vault",
               settlementCompletedAt: "2026-11-14T12:00:00.000Z",
               caseStatus: null,
               reasonCode: null,
@@ -381,7 +383,7 @@ test("finance builds a strict synthetic payroll batch one employee at a time", a
           userId,
           displayName: "Synthetic Person",
           role: "EMPLOYEE",
-          wallets: [{ network: "testnet", accountId: "employee.testnet" }],
+          wallets: [{ network: "eip155", accountId: "0x00000000000000000000000000000000000000e1" }],
         },
       ],
     }),
@@ -422,7 +424,7 @@ test("finance builds a strict synthetic payroll batch one employee at a time", a
   expect(submittedCsv).toBe(
     [
       "employee_code,user_id,legal_name,address,payout_account,gross_amount_atomic",
-      `EMP-001,${userId},Synthetic Person,"12 Example Road, Lagos",employee.testnet,1000000`,
+      `EMP-001,${userId},Synthetic Person,"12 Example Road, Lagos",0x00000000000000000000000000000000000000e1,1000000`,
     ].join("\n"),
   );
 });
@@ -444,11 +446,11 @@ test("employee payroll uses only the self-scoped payslip collection", async ({
           batchId,
           reference: "SYNTHETIC-NOV",
           status: "APPROVED",
-          assetId: "mock:near:usdc",
+          assetId: "mock:celo:usdc",
           employeeCode: "EMP-001",
           legalName: "Synthetic Person",
           address: "Synthetic Address",
-          payoutAccount: "employee.testnet",
+          payoutAccount: "0x00000000000000000000000000000000000000e1",
           grossAmountAtomic: "1000000",
           netAmountAtomic: "1000000",
           calculationAssumption: "SYNTHETIC_NO_TAX",
@@ -463,18 +465,45 @@ test("employee payroll uses only the self-scoped payslip collection", async ({
   await expect(
     page.getByRole("heading", { name: "Your pay, your view." }),
   ).toBeVisible();
-  await expect(page.getByText("employee.testnet")).toBeVisible();
+  await expect(page.getByText("0x00000000000000000000000000000000000000e1")).toBeVisible();
   expect(organizationPayrollCalled).toBe(false);
 });
 
-test("finance prepares an approved payroll for verified wallet signing", async ({
+test("a payout sent before a crash is reconciled from its stored hash without signing again", async ({
   page,
 }) => {
   await authenticated(page, "FINANCE_ADMIN");
-  const approved = {
-    ...summary("APPROVED"),
-    assetId: "near:testnet:native",
+  const sentHash = `0x${"1".repeat(64)}`;
+  // The wallet already broadcast this line; only the hash survived the reload.
+  await page.addInitScript(
+    ([key, hash]) => localStorage.setItem(key, hash),
+    [`coffer_payout_tx:${actionId}`, sentHash],
+  );
+  const approved = { ...summary("APPROVED"), assetId: celoAssetId };
+  const prepared = {
+    id: paymentId,
+    batchId,
+    status: "PREPARED",
+    signerAccountId: "0x00000000000000000000000000000000000000a1",
+    approvedManifestDigest: digest,
+    settledAt: null,
+    items: [
+      {
+        id: actionId,
+        payrollLineId: lineId,
+        status: "PREPARED",
+        transactionHash: null,
+        evidenceDigest: null,
+        verifiedAt: null,
+        transaction: {
+          chainId: 11142220,
+          to: celoToken,
+          data: `0xa9059cbb${"0".repeat(128)}`,
+        },
+      },
+    ],
   };
+  let reconciled: unknown = null;
   await page.route(`**/api/coffer/v1/orgs/${orgId}/payroll/batches`, (route) =>
     route.fulfill({ json: [approved] }),
   );
@@ -488,31 +517,28 @@ test("finance prepares an approved payroll for verified wallet signing", async (
       expect(route.request().headers()["idempotency-key"]).toBe(
         `payroll:${batchId}:v2`,
       );
+      // The server pays only from a wallet this session proved it holds.
       expect(route.request().postDataJSON()).toEqual({
-        signerAccountId: "owner.testnet",
+        signerAddress: "0x00000000000000000000000000000000000000a1",
       });
+      await route.fulfill({ json: prepared });
+    },
+  );
+  await page.route(
+    `**/api/coffer/v1/orgs/${orgId}/payroll/batches/${batchId}/payouts/items/${actionId}/reconcile`,
+    async (route) => {
+      reconciled = route.request().postDataJSON();
       await route.fulfill({
+        status: 201,
         json: {
-          id: paymentId,
-          batchId,
-          status: "PREPARED",
-          signerAccountId: "owner.testnet",
-          approvedManifestDigest: digest,
-          settledAt: null,
+          ...prepared,
+          status: "PROCESSING",
           items: [
             {
-              id: actionId,
-              payrollLineId: lineId,
-              status: "PREPARED",
-              transactionHash: null,
-              evidenceDigest: null,
-              verifiedAt: null,
-              transaction: {
-                network: "testnet",
-                signerAccountId: "owner.testnet",
-                receiverId: "employee.testnet",
-                actions: [{ type: "Transfer", amountAtomic: "1000000" }],
-              },
+              ...prepared.items[0],
+              status: "RECONCILING",
+              transactionHash: sentHash,
+              transaction: null,
             },
           ],
         },
@@ -521,13 +547,35 @@ test("finance prepares an approved payroll for verified wallet signing", async (
   );
 
   await page.goto("/payroll");
-  await page.getByRole("button", { name: "Prepare wallet payouts" }).click();
+  await page.getByRole("button", { name: "Pay from wallet" }).click();
   await expect(
     page.getByRole("region", { name: "Payroll payout verification" }),
-  ).toContainText("EMP-001 · PREPARED");
+  ).toContainText("EMP-001 · RECONCILING");
+  expect(reconciled).toEqual({ transactionHash: sentHash });
+  expect(
+    await page.evaluate(
+      (key) => localStorage.getItem(key),
+      `coffer_payout_tx:${actionId}`,
+    ),
+  ).toBeNull();
+});
+
+test("mock-asset payroll cannot be paid from a wallet", async ({ page }) => {
+  await authenticated(page, "FINANCE_ADMIN");
+  const approved = summary("APPROVED");
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/payroll/batches`, (route) =>
+    route.fulfill({ json: [approved] }),
+  );
+  await page.route(
+    `**/api/coffer/v1/orgs/${orgId}/payroll/batches/${batchId}`,
+    (route) => route.fulfill({ json: { ...batch(), ...approved } }),
+  );
+
+  await page.goto("/payroll");
   await expect(
-    page.getByText("NEAR payout signing is moving to Celo."),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Pay from wallet" }),
+  ).toBeDisabled();
+  await expect(page.getByText(/Mock batches stop after review/)).toBeVisible();
 });
 
 test("finance rechecks uncertain payout evidence without requesting another signature", async ({
@@ -537,13 +585,13 @@ test("finance rechecks uncertain payout evidence without requesting another sign
   const approved = {
     ...summary("APPROVED"),
     status: "PROCESSING",
-    assetId: "near:testnet:native",
+    assetId: celoAssetId,
   };
   const reconciling = {
     id: paymentId,
     batchId,
     status: "PROCESSING",
-    signerAccountId: "owner.testnet",
+    signerAccountId: "0x00000000000000000000000000000000000000a1",
     approvedManifestDigest: digest,
     settledAt: null,
     items: [
@@ -551,7 +599,7 @@ test("finance rechecks uncertain payout evidence without requesting another sign
         id: actionId,
         payrollLineId: lineId,
         status: "RECONCILING",
-        transactionHash: "1".repeat(43),
+        transactionHash: `0x${"1".repeat(64)}`,
         evidenceDigest: null,
         verifiedAt: null,
         transaction: null,
@@ -573,7 +621,7 @@ test("finance rechecks uncertain payout evidence without requesting another sign
     `**/api/coffer/v1/orgs/${orgId}/payroll/batches/${batchId}/payouts/items/${actionId}/reconcile`,
     async (route) => {
       expect(route.request().postDataJSON()).toEqual({
-        transactionHash: "1".repeat(43),
+        transactionHash: `0x${"1".repeat(64)}`,
       });
       await route.fulfill({
         json: {
@@ -594,7 +642,7 @@ test("finance rechecks uncertain payout evidence without requesting another sign
   );
 
   await page.goto("/payroll");
-  await page.getByRole("button", { name: "Prepare wallet payouts" }).click();
+  await page.getByRole("button", { name: "Pay from wallet" }).click();
   await expect(
     page.getByRole("button", { name: "Recheck transfer" }),
   ).toBeVisible();

@@ -192,57 +192,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/orgs/{orgId}/policy-contract/deployment": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Prepare a provisioner-signed testnet policy instance call */
-    get: operations["Policy.deployment"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/policy-contract/deployment-preview": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Prepare an unsigned, sponsor-funded factory call */
-    post: operations["Policy.deploymentPreview"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/policy-contract/binding": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Bind an active, final and verified factory policy instance */
-    post: operations["Policy.bindContract"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/v1/orgs/{orgId}/policies": {
     parameters: {
       query?: never;
@@ -337,7 +286,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Approve the exact digest using a verified NEAR identity */
+    /** Approve the exact digest with a session EVM wallet */
     post: operations["Policy.approve"];
     delete?: never;
     options?: never;
@@ -354,7 +303,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Revalidate policy, quorum, digest, expiry, and contract state */
+    /** Revalidate policy, quorum, digest, expiry, and approver eligibility */
     post: operations["Policy.verify"];
     delete?: never;
     options?: never;
@@ -371,23 +320,6 @@ export interface paths {
     };
     /** List fictional assets supported by the mock adapter */
     get: operations["Settlement.supportedAssets"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/settlement/intents/assets": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Discover current NEAR Intents provider assets */
-    get: operations["Settlement.intentsAssets"];
     put?: never;
     post?: never;
     delete?: never;
@@ -458,91 +390,6 @@ export interface paths {
     put?: never;
     /** Advance the deterministic mock scenario */
     post: operations["Settlement.poll"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/settlement/intents/dry-quote": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Preview a Tidepool NEAR testnet swap */
-    post: operations["IntentsSwap.dryQuote"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/settlement/intents/swaps": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Prepare an idempotent Tidepool testnet swap */
-    post: operations["IntentsSwap.prepare"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/settlement/intents/swaps/{swapId}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Read a tenant-scoped Tidepool testnet swap */
-    get: operations["IntentsSwap.get"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/settlement/intents/swaps/{swapId}/deposit-evidence": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Verify and submit the wallet deposit evidence */
-    post: operations["IntentsSwap.submitDeposit"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/settlement/intents/swaps/{swapId}/poll": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Poll and persist Tidepool testnet swap status */
-    post: operations["IntentsSwap.poll"];
     delete?: never;
     options?: never;
     head?: never;
@@ -698,40 +545,6 @@ export interface paths {
     put?: never;
     /** Authorize an idempotent mock payment for a hosted invoice */
     post: operations["PublicInvoice.initiate"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/public/invoices/{publicToken}/near-testnet/payments": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Prepare an exact wallet-signed NEAR testnet invoice transfer */
-    post: operations["PublicInvoice.prepareNearTestnetPayment"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/public/invoices/{publicToken}/near-testnet/payments/{paymentId}/evidence": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Verify final NEAR evidence and settle the invoice */
-    post: operations["PublicInvoice.submitNearTestnetEvidence"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1105,7 +918,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Prepare exact wallet-signed testnet payroll transactions */
+    /** Prepare one unsigned Celo token transfer per approved payroll line */
     post: operations["Payroll.preparePayout"];
     delete?: never;
     options?: never;
@@ -1156,6 +969,177 @@ export interface paths {
     };
     /** Read only the authenticated employee own payslip */
     get: operations["Payslip.payslip"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/vault": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Vault binding and what an owner needs to create one */
+    get: operations["Vault.overview"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/vault/binding": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Bind a factory vault, proven by its owner wallet's signature */
+    post: operations["Vault.bind"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/vault/payees": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Payees and their pinning status */
+    get: operations["Vault.payees"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/vault/payees/{payeeId}/confirm-address": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Owner confirms a changed payout address after checking with the supplier */
+    post: operations["Vault.confirmAddress"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/vault/bills": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Vendor bills paid from the vault */
+    get: operations["Vault.bills"];
+    put?: never;
+    /** Add a vendor bill; a changed payee address is held for the owner */
+    post: operations["Vault.createBill"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/vault/bills/{billId}/refresh": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Re-check a bill against the chain */
+    post: operations["Vault.refresh"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/vault/invoices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Invoices booked on the vault and their on-chain state */
+    get: operations["Vault.invoices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/vault/invoices/{vaultInvoiceId}/reconcile": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Operator: resolve an UNKNOWN vault invoice by letting the chain decide */
+    post: operations["Vault.reconcileInvoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/vault/bills/{billId}/reconcile": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Operator: resolve an UNKNOWN bill by letting the chain decide */
+    post: operations["Vault.reconcile"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/public/invoices/{publicToken}/vault": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** What a wallet needs to pay this invoice into the business vault */
+    get: operations["PublicVaultInvoice.vault"];
     put?: never;
     post?: never;
     delete?: never;
@@ -1343,7 +1327,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Approve with a NEAR wallet verified in this session */
+    /** Approve with an EVM wallet linked to this session */
     post: operations["TreasuryWorkflow.approve"];
     delete?: never;
     options?: never;
@@ -1379,177 +1363,6 @@ export interface paths {
     put?: never;
     /** Reverify quorum and reserve funds without transferring */
     post: operations["TreasuryWorkflow.reserve"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/vault": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Vault binding and what an owner needs to create one */
-    get: operations["Vault.overview"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/vault/binding": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Bind a factory vault, proven by its owner wallet's signature */
-    post: operations["Vault.bind"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/vault/payees": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Payees and their pinning status */
-    get: operations["Vault.payees"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/vault/payees/{payeeId}/confirm-address": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Owner confirms a changed payout address after checking with the supplier */
-    post: operations["Vault.confirmAddress"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/vault/bills": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Vendor bills paid from the vault */
-    get: operations["Vault.bills"];
-    put?: never;
-    /** Add a vendor bill; a changed payee address is held for the owner */
-    post: operations["Vault.createBill"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/vault/bills/{billId}/refresh": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Re-check a bill against the chain */
-    post: operations["Vault.refresh"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/vault/invoices": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Invoices booked on the vault and their on-chain state */
-    get: operations["Vault.invoices"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/vault/invoices/{vaultInvoiceId}/reconcile": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Operator: resolve an UNKNOWN vault invoice by letting the chain decide */
-    post: operations["Vault.reconcileInvoice"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/vault/bills/{billId}/reconcile": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Operator: resolve an UNKNOWN bill by letting the chain decide */
-    post: operations["Vault.reconcile"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/public/invoices/{publicToken}/vault": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** What a wallet needs to pay this invoice into the business vault */
-    get: operations["PublicVaultInvoice.vault"];
-    put?: never;
-    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1987,143 +1800,6 @@ export interface operations {
       };
     };
   };
-  "Policy.deployment": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            /** @enum {string} */
-            deploymentStatus: "READY" | "PENDING" | "ACTIVE" | "BOUND";
-            binding: {
-              /** @enum {string} */
-              network: "testnet";
-              contractAccountId: string;
-              expectedCodeHash: string;
-              organizationCommitment: string;
-              /** @enum {boolean} */
-              required: true;
-            } | null;
-            factoryAccountId: string;
-            provisionerAccountId: string;
-            /** @enum {string} */
-            methodName: "create_policy_instance";
-            organizationCommitment: string;
-            policyDigest: string;
-            approvalThreshold: number;
-            eligibleApprovers: {
-              userId: string;
-              /** @enum {string} */
-              role: "OWNER" | "APPROVER";
-              accountId: string;
-            }[];
-            minimumDepositYocto: string;
-            expectedInstanceAccountId: string;
-          };
-        };
-      };
-    };
-  };
-  "Policy.deploymentPreview": {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": {
-          controller: string;
-          approvers: string[];
-        };
-      };
-    };
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            /** @enum {string} */
-            network: "testnet";
-            signerId: string;
-            receiverId: string;
-            /** @enum {string} */
-            methodName: "create_policy_instance";
-            args: {
-              organization_commitment: string;
-              controller: string;
-              policy_digest: string;
-              approvers: string[];
-              approval_threshold: number;
-            };
-            gas: string;
-            depositYocto: string;
-            expectedInstanceAccountId: string;
-          };
-        };
-      };
-    };
-  };
-  "Policy.bindContract": {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            /** @enum {string} */
-            network: "testnet";
-            contractAccountId: string;
-            expectedCodeHash: string;
-            organizationCommitment: string;
-            /** @enum {boolean} */
-            required: true;
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            organizationId: string;
-            /** Format: date-time */
-            verifiedAt: string | null;
-            version: number;
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
-          };
-        };
-      };
-    };
-  };
   "Policy.activate": {
     parameters: {
       query?: never;
@@ -2275,7 +1951,7 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
-          nearAccountId: string;
+          walletAddress: string;
         };
       };
     };
@@ -2332,46 +2008,6 @@ export interface operations {
             }[];
           };
         };
-      };
-    };
-  };
-  "Settlement.intentsAssets": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Validated provider asset identities */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            /** @enum {string} */
-            provider: "one-click" | "tidepool";
-            /** @enum {string} */
-            environment: "mainnet" | "testnet";
-            testOnly: boolean;
-            assets: {
-              assetId: string;
-              blockchain: string;
-              symbol: string;
-              decimals: number;
-              contractAddress?: string;
-            }[];
-          };
-        };
-      };
-      /** @description Provider discovery unavailable */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
       };
     };
   };
@@ -2443,7 +2079,7 @@ export interface operations {
               | "status_delay"
               | "duplicate_callback";
             /** @enum {string} */
-            provider: "mock" | "near-testnet";
+            provider: "mock";
             expectedAmountAtomic: string;
             /** Format: date-time */
             expiresAt: string;
@@ -2495,7 +2131,7 @@ export interface operations {
             /** Format: uuid */
             quoteId: string;
             /** @enum {string} */
-            provider: "mock" | "near-testnet";
+            provider: "mock";
             /** @enum {string} */
             scenario:
               | "success"
@@ -2591,7 +2227,7 @@ export interface operations {
             /** Format: uuid */
             quoteId: string;
             /** @enum {string} */
-            provider: "mock" | "near-testnet";
+            provider: "mock";
             /** @enum {string} */
             scenario:
               | "success"
@@ -2680,7 +2316,7 @@ export interface operations {
             /** Format: uuid */
             quoteId: string;
             /** @enum {string} */
-            provider: "mock" | "near-testnet";
+            provider: "mock";
             /** @enum {string} */
             scenario:
               | "success"
@@ -2742,545 +2378,6 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
-      };
-    };
-  };
-  "IntentsSwap.dryQuote": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": {
-          originAssetId: string;
-          destinationAssetId: string;
-          amountAtomic: string;
-          slippageBps: number;
-        };
-      };
-    };
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            /** @enum {string} */
-            provider: "near-intents";
-            dry: boolean;
-            correlationId: string;
-            /** Format: date-time */
-            timestamp: string;
-            originAsset: string;
-            destinationAsset: string;
-            amountInAtomic: string;
-            minAmountInAtomic: string;
-            amountOutAtomic: string;
-            minAmountOutAtomic: string;
-            timeEstimateSeconds: number;
-            /** @enum {string} */
-            depositType: "ORIGIN_CHAIN" | "INTENTS";
-            /** @enum {string} */
-            refundType: "ORIGIN_CHAIN" | "INTENTS";
-            signatureVerified: boolean;
-            /** @enum {boolean} */
-            testOnly: true;
-          };
-        };
-      };
-    };
-  };
-  "IntentsSwap.prepare": {
-    parameters: {
-      query?: never;
-      header: {
-        "Idempotency-Key": string;
-      };
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": {
-          originAssetId: string;
-          destinationAssetId: string;
-          amountAtomic: string;
-          slippageBps: number;
-        };
-      };
-    };
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            organizationId: string;
-            /** Format: uuid */
-            createdByUserId: string;
-            /** @enum {string} */
-            provider: "tidepool";
-            /** @enum {string} */
-            environment: "testnet";
-            idempotencyKey: string;
-            requestDigest: string;
-            correlationId: string;
-            originAssetId: string;
-            destinationAssetId: string;
-            originTokenContract: string;
-            /** @enum {string} */
-            depositType: "ORIGIN_CHAIN" | "INTENTS";
-            amountInAtomic: string;
-            amountOutAtomic: string;
-            minAmountOutAtomic: string;
-            recipient: string;
-            refundTo: string;
-            slippageBps: number;
-            depositAddress: string;
-            /** Format: date-time */
-            deadline: string;
-            signatureVerified: boolean;
-            depositTransactionHash?: string;
-            /** @enum {string} */
-            providerStatus:
-              | "PENDING_DEPOSIT"
-              | "KNOWN_DEPOSIT_TX"
-              | "PROCESSING"
-              | "SUCCESS"
-              | "INCOMPLETE_DEPOSIT"
-              | "REFUNDED"
-              | "FAILED";
-            /** @enum {string} */
-            internalStatus:
-              | "AWAITING_DEPOSIT"
-              | "DEPOSIT_OBSERVED"
-              | "PROCESSING"
-              | "UNVERIFIED_SUCCESS"
-              | "UNDERFUNDED"
-              | "REFUNDED"
-              | "FAILED";
-            /** Format: date-time */
-            providerUpdatedAt?: string;
-            version: number;
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
-            transaction: {
-              /** @enum {string} */
-              network: "testnet";
-              signerAccountId: string;
-              receiverId: string;
-              actions: (
-                | {
-                    /** @enum {string} */
-                    type: "FunctionCall";
-                    /** @enum {string} */
-                    methodName: "ft_transfer";
-                    args: {
-                      receiver_id: string;
-                      amount: string;
-                    };
-                    /** @enum {string} */
-                    gas: "30000000000000";
-                    /** @enum {string} */
-                    deposit: "1";
-                  }
-                | {
-                    /** @enum {string} */
-                    type: "FunctionCall";
-                    /** @enum {string} */
-                    methodName: "ft_transfer_call";
-                    args: {
-                      receiver_id: string;
-                      amount: string;
-                      msg: string;
-                    };
-                    /** @enum {string} */
-                    gas: "100000000000000";
-                    /** @enum {string} */
-                    deposit: "1";
-                  }
-              )[];
-            };
-            /** @enum {boolean} */
-            testOnly: true;
-            /** @enum {boolean} */
-            settlementCredited: false;
-          };
-        };
-      };
-    };
-  };
-  "IntentsSwap.get": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        swapId: string;
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            organizationId: string;
-            /** Format: uuid */
-            createdByUserId: string;
-            /** @enum {string} */
-            provider: "tidepool";
-            /** @enum {string} */
-            environment: "testnet";
-            idempotencyKey: string;
-            requestDigest: string;
-            correlationId: string;
-            originAssetId: string;
-            destinationAssetId: string;
-            originTokenContract: string;
-            /** @enum {string} */
-            depositType: "ORIGIN_CHAIN" | "INTENTS";
-            amountInAtomic: string;
-            amountOutAtomic: string;
-            minAmountOutAtomic: string;
-            recipient: string;
-            refundTo: string;
-            slippageBps: number;
-            depositAddress: string;
-            /** Format: date-time */
-            deadline: string;
-            signatureVerified: boolean;
-            depositTransactionHash?: string;
-            /** @enum {string} */
-            providerStatus:
-              | "PENDING_DEPOSIT"
-              | "KNOWN_DEPOSIT_TX"
-              | "PROCESSING"
-              | "SUCCESS"
-              | "INCOMPLETE_DEPOSIT"
-              | "REFUNDED"
-              | "FAILED";
-            /** @enum {string} */
-            internalStatus:
-              | "AWAITING_DEPOSIT"
-              | "DEPOSIT_OBSERVED"
-              | "PROCESSING"
-              | "UNVERIFIED_SUCCESS"
-              | "UNDERFUNDED"
-              | "REFUNDED"
-              | "FAILED";
-            /** Format: date-time */
-            providerUpdatedAt?: string;
-            version: number;
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
-            transaction: {
-              /** @enum {string} */
-              network: "testnet";
-              signerAccountId: string;
-              receiverId: string;
-              actions: (
-                | {
-                    /** @enum {string} */
-                    type: "FunctionCall";
-                    /** @enum {string} */
-                    methodName: "ft_transfer";
-                    args: {
-                      receiver_id: string;
-                      amount: string;
-                    };
-                    /** @enum {string} */
-                    gas: "30000000000000";
-                    /** @enum {string} */
-                    deposit: "1";
-                  }
-                | {
-                    /** @enum {string} */
-                    type: "FunctionCall";
-                    /** @enum {string} */
-                    methodName: "ft_transfer_call";
-                    args: {
-                      receiver_id: string;
-                      amount: string;
-                      msg: string;
-                    };
-                    /** @enum {string} */
-                    gas: "100000000000000";
-                    /** @enum {string} */
-                    deposit: "1";
-                  }
-              )[];
-            };
-            /** @enum {boolean} */
-            testOnly: true;
-            /** @enum {boolean} */
-            settlementCredited: false;
-          };
-        };
-      };
-    };
-  };
-  "IntentsSwap.submitDeposit": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        swapId: string;
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": {
-          transactionHash: string;
-        };
-      };
-    };
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            organizationId: string;
-            /** Format: uuid */
-            createdByUserId: string;
-            /** @enum {string} */
-            provider: "tidepool";
-            /** @enum {string} */
-            environment: "testnet";
-            idempotencyKey: string;
-            requestDigest: string;
-            correlationId: string;
-            originAssetId: string;
-            destinationAssetId: string;
-            originTokenContract: string;
-            /** @enum {string} */
-            depositType: "ORIGIN_CHAIN" | "INTENTS";
-            amountInAtomic: string;
-            amountOutAtomic: string;
-            minAmountOutAtomic: string;
-            recipient: string;
-            refundTo: string;
-            slippageBps: number;
-            depositAddress: string;
-            /** Format: date-time */
-            deadline: string;
-            signatureVerified: boolean;
-            depositTransactionHash?: string;
-            /** @enum {string} */
-            providerStatus:
-              | "PENDING_DEPOSIT"
-              | "KNOWN_DEPOSIT_TX"
-              | "PROCESSING"
-              | "SUCCESS"
-              | "INCOMPLETE_DEPOSIT"
-              | "REFUNDED"
-              | "FAILED";
-            /** @enum {string} */
-            internalStatus:
-              | "AWAITING_DEPOSIT"
-              | "DEPOSIT_OBSERVED"
-              | "PROCESSING"
-              | "UNVERIFIED_SUCCESS"
-              | "UNDERFUNDED"
-              | "REFUNDED"
-              | "FAILED";
-            /** Format: date-time */
-            providerUpdatedAt?: string;
-            version: number;
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
-            transaction: {
-              /** @enum {string} */
-              network: "testnet";
-              signerAccountId: string;
-              receiverId: string;
-              actions: (
-                | {
-                    /** @enum {string} */
-                    type: "FunctionCall";
-                    /** @enum {string} */
-                    methodName: "ft_transfer";
-                    args: {
-                      receiver_id: string;
-                      amount: string;
-                    };
-                    /** @enum {string} */
-                    gas: "30000000000000";
-                    /** @enum {string} */
-                    deposit: "1";
-                  }
-                | {
-                    /** @enum {string} */
-                    type: "FunctionCall";
-                    /** @enum {string} */
-                    methodName: "ft_transfer_call";
-                    args: {
-                      receiver_id: string;
-                      amount: string;
-                      msg: string;
-                    };
-                    /** @enum {string} */
-                    gas: "100000000000000";
-                    /** @enum {string} */
-                    deposit: "1";
-                  }
-              )[];
-            };
-            /** @enum {boolean} */
-            testOnly: true;
-            /** @enum {boolean} */
-            settlementCredited: false;
-          };
-        };
-      };
-    };
-  };
-  "IntentsSwap.poll": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        swapId: string;
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            organizationId: string;
-            /** Format: uuid */
-            createdByUserId: string;
-            /** @enum {string} */
-            provider: "tidepool";
-            /** @enum {string} */
-            environment: "testnet";
-            idempotencyKey: string;
-            requestDigest: string;
-            correlationId: string;
-            originAssetId: string;
-            destinationAssetId: string;
-            originTokenContract: string;
-            /** @enum {string} */
-            depositType: "ORIGIN_CHAIN" | "INTENTS";
-            amountInAtomic: string;
-            amountOutAtomic: string;
-            minAmountOutAtomic: string;
-            recipient: string;
-            refundTo: string;
-            slippageBps: number;
-            depositAddress: string;
-            /** Format: date-time */
-            deadline: string;
-            signatureVerified: boolean;
-            depositTransactionHash?: string;
-            /** @enum {string} */
-            providerStatus:
-              | "PENDING_DEPOSIT"
-              | "KNOWN_DEPOSIT_TX"
-              | "PROCESSING"
-              | "SUCCESS"
-              | "INCOMPLETE_DEPOSIT"
-              | "REFUNDED"
-              | "FAILED";
-            /** @enum {string} */
-            internalStatus:
-              | "AWAITING_DEPOSIT"
-              | "DEPOSIT_OBSERVED"
-              | "PROCESSING"
-              | "UNVERIFIED_SUCCESS"
-              | "UNDERFUNDED"
-              | "REFUNDED"
-              | "FAILED";
-            /** Format: date-time */
-            providerUpdatedAt?: string;
-            version: number;
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
-            transaction: {
-              /** @enum {string} */
-              network: "testnet";
-              signerAccountId: string;
-              receiverId: string;
-              actions: (
-                | {
-                    /** @enum {string} */
-                    type: "FunctionCall";
-                    /** @enum {string} */
-                    methodName: "ft_transfer";
-                    args: {
-                      receiver_id: string;
-                      amount: string;
-                    };
-                    /** @enum {string} */
-                    gas: "30000000000000";
-                    /** @enum {string} */
-                    deposit: "1";
-                  }
-                | {
-                    /** @enum {string} */
-                    type: "FunctionCall";
-                    /** @enum {string} */
-                    methodName: "ft_transfer_call";
-                    args: {
-                      receiver_id: string;
-                      amount: string;
-                      msg: string;
-                    };
-                    /** @enum {string} */
-                    gas: "100000000000000";
-                    /** @enum {string} */
-                    deposit: "1";
-                  }
-              )[];
-            };
-            /** @enum {boolean} */
-            testOnly: true;
-            /** @enum {boolean} */
-            settlementCredited: false;
-          };
-        };
       };
     };
   };
@@ -4006,7 +3103,7 @@ export interface operations {
               | "status_delay"
               | "duplicate_callback";
             /** @enum {string} */
-            provider: "mock" | "near-testnet";
+            provider: "mock";
             expectedAmountAtomic: string;
             /** Format: date-time */
             expiresAt: string;
@@ -4046,198 +3143,7 @@ export interface operations {
             /** Format: uuid */
             quoteId: string;
             /** @enum {string} */
-            provider: "mock" | "near-testnet";
-            /** @enum {string} */
-            scenario:
-              | "success"
-              | "refund"
-              | "unknown"
-              | "partial_deposit"
-              | "expired_quote"
-              | "status_delay"
-              | "duplicate_callback";
-            /** @enum {string} */
-            status:
-              | "CREATED"
-              | "QUOTED"
-              | "AWAITING_AUTHORIZATION"
-              | "AWAITING_DEPOSIT"
-              | "DEPOSIT_OBSERVED"
-              | "PROCESSING"
-              | "SETTLED"
-              | "REFUND_PENDING"
-              | "REFUNDED"
-              | "FAILED"
-              | "EXPIRED"
-              | "UNDERFUNDED"
-              | "UNKNOWN_REQUIRES_RECONCILIATION";
-            version: number;
-            settlementPostingCount: number;
-            refundPostingCount: number;
-            pollCount: number;
-            history: {
-              /** @enum {string} */
-              status:
-                | "CREATED"
-                | "QUOTED"
-                | "AWAITING_AUTHORIZATION"
-                | "AWAITING_DEPOSIT"
-                | "DEPOSIT_OBSERVED"
-                | "PROCESSING"
-                | "SETTLED"
-                | "REFUND_PENDING"
-                | "REFUNDED"
-                | "FAILED"
-                | "EXPIRED"
-                | "UNDERFUNDED"
-                | "UNKNOWN_REQUIRES_RECONCILIATION";
-              /** Format: date-time */
-              observedAt: string;
-              eventId: string;
-            }[];
-          };
-        };
-      };
-    };
-  };
-  "PublicInvoice.prepareNearTestnetPayment": {
-    parameters: {
-      query?: never;
-      header: {
-        "Idempotency-Key": string;
-      };
-      path: {
-        publicToken: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": {
-          signerAccountId: string;
-        };
-      };
-    };
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            payment: {
-              /** Format: uuid */
-              id: string;
-              /** Format: uuid */
-              quoteId: string;
-              /** @enum {string} */
-              provider: "mock" | "near-testnet";
-              /** @enum {string} */
-              scenario:
-                | "success"
-                | "refund"
-                | "unknown"
-                | "partial_deposit"
-                | "expired_quote"
-                | "status_delay"
-                | "duplicate_callback";
-              /** @enum {string} */
-              status:
-                | "CREATED"
-                | "QUOTED"
-                | "AWAITING_AUTHORIZATION"
-                | "AWAITING_DEPOSIT"
-                | "DEPOSIT_OBSERVED"
-                | "PROCESSING"
-                | "SETTLED"
-                | "REFUND_PENDING"
-                | "REFUNDED"
-                | "FAILED"
-                | "EXPIRED"
-                | "UNDERFUNDED"
-                | "UNKNOWN_REQUIRES_RECONCILIATION";
-              version: number;
-              settlementPostingCount: number;
-              refundPostingCount: number;
-              pollCount: number;
-              history: {
-                /** @enum {string} */
-                status:
-                  | "CREATED"
-                  | "QUOTED"
-                  | "AWAITING_AUTHORIZATION"
-                  | "AWAITING_DEPOSIT"
-                  | "DEPOSIT_OBSERVED"
-                  | "PROCESSING"
-                  | "SETTLED"
-                  | "REFUND_PENDING"
-                  | "REFUNDED"
-                  | "FAILED"
-                  | "EXPIRED"
-                  | "UNDERFUNDED"
-                  | "UNKNOWN_REQUIRES_RECONCILIATION";
-                /** Format: date-time */
-                observedAt: string;
-                eventId: string;
-              }[];
-            };
-            transaction: {
-              /** @enum {string} */
-              network: "testnet";
-              signerAccountId: string;
-              receiverId: string;
-              actions: (
-                | {
-                    /** @enum {string} */
-                    type: "Transfer";
-                    amountAtomic: string;
-                  }
-                | {
-                    /** @enum {string} */
-                    type: "FunctionCall";
-                    /** @enum {string} */
-                    methodName: "ft_transfer";
-                    args: {
-                      receiver_id: string;
-                      amount: string;
-                      memo?: string;
-                    };
-                    /** @enum {string} */
-                    gas: "30000000000000";
-                    /** @enum {string} */
-                    deposit: "1";
-                  }
-              )[];
-            };
-          };
-        };
-      };
-    };
-  };
-  "PublicInvoice.submitNearTestnetEvidence": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        paymentId: string;
-        publicToken: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            quoteId: string;
-            /** @enum {string} */
-            provider: "mock" | "near-testnet";
+            provider: "mock";
             /** @enum {string} */
             scenario:
               | "success"
@@ -4314,7 +3220,7 @@ export interface operations {
             /** Format: uuid */
             quoteId: string;
             /** @enum {string} */
-            provider: "mock" | "near-testnet";
+            provider: "mock";
             /** @enum {string} */
             scenario:
               | "success"
@@ -4391,7 +3297,7 @@ export interface operations {
             /** Format: uuid */
             quoteId: string;
             /** @enum {string} */
-            provider: "mock" | "near-testnet";
+            provider: "mock";
             /** @enum {string} */
             scenario:
               | "success"
@@ -4927,7 +3833,7 @@ export interface operations {
                     approvals: {
                       /** Format: uuid */
                       approverUserId: string;
-                      approverNearAccountId: string;
+                      approverWalletAddress: string;
                       approvedInstructionDigest: string;
                       /** Format: date-time */
                       createdAt: string;
@@ -5199,7 +4105,7 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
-          nearAccountId: string;
+          walletAddress: string;
         };
       };
     };
@@ -5229,7 +4135,7 @@ export interface operations {
             approvals: {
               /** Format: uuid */
               approverUserId: string;
-              approverNearAccountId: string;
+              approverWalletAddress: string;
               approvedInstructionDigest: string;
               /** Format: date-time */
               createdAt: string;
@@ -5584,7 +4490,7 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
-          signerAccountId: string;
+          signerAddress: string;
         };
       };
     };
@@ -5614,7 +4520,11 @@ export interface operations {
               transactionHash: string | null;
               evidenceDigest: string | null;
               verifiedAt: string | null;
-              transaction: Record<string, never> | null;
+              transaction: {
+                chainId: number;
+                to: string;
+                data: string;
+              } | null;
             }[];
           };
         };
@@ -5663,7 +4573,11 @@ export interface operations {
               transactionHash: string | null;
               evidenceDigest: string | null;
               verifiedAt: string | null;
-              transaction: Record<string, never> | null;
+              transaction: {
+                chainId: number;
+                to: string;
+                data: string;
+              } | null;
             }[];
           };
         };
@@ -5755,6 +4669,232 @@ export interface operations {
             confidentiality: string;
           };
         };
+      };
+    };
+  };
+  "Vault.overview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.bind": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.payees": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.confirmAddress": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        payeeId: string;
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.bills": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.createBill": {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+        "X-CSRF-Token": string;
+      };
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.refresh": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        billId: string;
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.invoices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.reconcileInvoice": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        vaultInvoiceId: string;
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.reconcile": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        billId: string;
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "PublicVaultInvoice.vault": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        publicToken: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
@@ -6154,7 +5294,7 @@ export interface operations {
               approvals: {
                 /** Format: uuid */
                 approverUserId: string;
-                approverNearAccountId: string;
+                approverWalletAddress: string;
                 approvedInstructionDigest: string;
                 /** Format: date-time */
                 createdAt: string;
@@ -6321,7 +5461,7 @@ export interface operations {
             approvals: {
               /** Format: uuid */
               approverUserId: string;
-              approverNearAccountId: string;
+              approverWalletAddress: string;
               approvedInstructionDigest: string;
               /** Format: date-time */
               createdAt: string;
@@ -6405,7 +5545,7 @@ export interface operations {
             approvals: {
               /** Format: uuid */
               approverUserId: string;
-              approverNearAccountId: string;
+              approverWalletAddress: string;
               approvedInstructionDigest: string;
               /** Format: date-time */
               createdAt: string;
@@ -6429,7 +5569,7 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": {
-          nearAccountId: string;
+          walletAddress: string;
         };
       };
     };
@@ -6484,7 +5624,7 @@ export interface operations {
             approvals: {
               /** Format: uuid */
               approverUserId: string;
-              approverNearAccountId: string;
+              approverWalletAddress: string;
               approvedInstructionDigest: string;
               /** Format: date-time */
               createdAt: string;
@@ -6557,7 +5697,7 @@ export interface operations {
             approvals: {
               /** Format: uuid */
               approverUserId: string;
-              approverNearAccountId: string;
+              approverWalletAddress: string;
               approvedInstructionDigest: string;
               /** Format: date-time */
               createdAt: string;
@@ -6605,232 +5745,6 @@ export interface operations {
             };
           };
         };
-      };
-    };
-  };
-  "Vault.overview": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.bind": {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.payees": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.confirmAddress": {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        payeeId: string;
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.bills": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.createBill": {
-    parameters: {
-      query?: never;
-      header: {
-        "Idempotency-Key": string;
-        "X-CSRF-Token": string;
-      };
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.refresh": {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        billId: string;
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.invoices": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.reconcileInvoice": {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        vaultInvoiceId: string;
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.reconcile": {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        billId: string;
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "PublicVaultInvoice.vault": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        publicToken: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
       };
     };
   };

@@ -4,7 +4,7 @@ const orgId = "11111111-1111-4111-8111-111111111111";
 const userId = "22222222-2222-4222-8222-222222222222";
 const invoiceId = "33333333-3333-4333-8333-333333333333";
 const token = "p".repeat(43);
-const amountAtomic = "12500001000000000000000000";
+const amountAtomic = "12500001";
 
 async function authenticated(page: Page) {
   await page.route("**/api/coffer/v1/auth/session", (route) =>
@@ -15,7 +15,7 @@ async function authenticated(page: Page) {
         userId,
         expiresAt: "2026-11-20T12:00:00.000Z",
         email: null,
-        wallets: [{ network: "testnet", accountId: "jamie.testnet" }],
+        wallets: [{ network: "eip155", accountId: "0x00000000000000000000000000000000000000a3" }],
         memberships: [{ organizationId: orgId, role: "OWNER" }],
       },
     }),
@@ -35,11 +35,11 @@ function invoice(status: "DRAFT" | "ISSUED" = "DRAFT") {
     invoiceNumber: "INV-2026-0042",
     status,
     paymentState: "UNPAID",
-    currency: "near:testnet:native",
+    currency: "mock:celo:usdc",
     totalAmountAtomic: amountAtomic,
     verifiedReceivedAtomic: "0",
     outstandingAmountAtomic: amountAtomic,
-    payeeDestination: "merchant.testnet",
+    payeeDestination: "mock-recipient",
     customer: { displayName: "Northstar Labs", email: "pay@northstar.test" },
     lineItems: [{ description: "Protocol design", amountAtomic }],
     metadata: {},
@@ -57,7 +57,7 @@ function invoice(status: "DRAFT" | "ISSUED" = "DRAFT") {
   };
 }
 
-test("staff create and issue an exact native-NEAR invoice", async ({
+test("staff create and issue an exact mock-USDC invoice", async ({
   context,
   page,
 }) => {
@@ -77,7 +77,7 @@ test("staff create and issue an exact native-NEAR invoice", async ({
       const body = await route.request().postDataJSON();
       expect(route.request().headers()["x-csrf-token"]).toBe("c".repeat(43));
       expect(body.lineItems[0].amountAtomic).toBe(amountAtomic);
-      expect(body.currency).toBe("near:testnet:native");
+      expect(body.currency).toBe("mock:celo:usdc");
       current = invoice();
       await route.fulfill({
         status: 201,
@@ -100,14 +100,14 @@ test("staff create and issue an exact native-NEAR invoice", async ({
   await page.getByLabel("Customer name").fill("Northstar Labs");
   await page.getByLabel("Customer email · optional").fill("pay@northstar.test");
   await page.getByLabel("Line item").fill("Protocol design");
-  await page.getByLabel("Amount · NEAR").fill("12.500001");
-  await page.getByLabel("NEAR recipient").fill("merchant.testnet");
+  await page.getByLabel("Amount · Mock USDC").fill("12.500001");
+  await page.getByLabel("Mock recipient").fill("mock-recipient");
   await page.getByRole("button", { name: "Create draft" }).click();
   await page.getByRole("button", { name: "Issue invoice" }).click();
   await expect(page.getByText("HOSTED PAYMENT")).toBeVisible();
 });
 
-test("a hosted NEAR invoice tells the payer wallet payment moved to Celo", async ({
+test("a hosted mock invoice tells the payer wallet payment moved to Celo", async ({
   page,
 }) => {
   await authenticated(page);
@@ -136,10 +136,10 @@ test("a hosted NEAR invoice tells the payer wallet payment moved to Celo", async
   await expect(
     page.getByRole("heading", { name: /Approve the exact invoice amount/ }),
   ).toBeVisible();
-  // NEAR wallet payment is gone; the payer is told where it went instead.
+  // Only vault invoices are wallet-payable; the payer is told where to go instead.
   await expect(page.getByText(/moving to USDC on Celo/)).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /Pay with NEAR wallet/ }),
+    page.getByRole("button", { name: /Pay with wallet/ }),
   ).toHaveCount(0);
 });
 
@@ -202,7 +202,6 @@ test("a vault invoice is paid from the customer's own wallet straight into the b
   ).toBeEnabled();
   await expect(page.getByText("75 USDC")).toBeVisible();
   await expect(page.getByText(vaultAddress).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: /NEAR/ })).toHaveCount(0);
 });
 
 test("an invoice still being registered on Celo cannot be paid yet", async ({
@@ -299,7 +298,7 @@ test("with a bound vault, staff bill in USDC and the vault is the only possible 
   await expect(page.getByLabel("Paid into", { exact: true })).toHaveValue(
     vaultAddress,
   );
-  await expect(page.getByLabel("NEAR recipient")).toHaveCount(0);
+  await expect(page.getByLabel("Mock recipient")).toHaveCount(0);
   await page.getByLabel("Invoice number").fill("INV-2026-0050");
   await page.getByLabel("Due date").fill("2026-12-30");
   await page.getByLabel("Customer name").fill("Ada Customer");

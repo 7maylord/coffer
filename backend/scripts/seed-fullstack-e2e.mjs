@@ -45,9 +45,11 @@ try {
     await transaction.walletAccount.create({
       data: {
         userId: user.id,
-        network: 'testnet',
-        accountId: `fullstack-${suffix}.testnet`,
-        lastPublicKey: 'ed25519:11111111111111111111111111111111',
+        network: 'eip155',
+        accountId: `0x${suffix
+          .replace(/[^0-9a-f]/g, '')
+          .padStart(40, '0')
+          .slice(-40)}`,
         verifiedAt: new Date(),
       },
     });

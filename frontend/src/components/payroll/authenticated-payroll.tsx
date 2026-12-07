@@ -16,6 +16,7 @@ import {
   type Payslip,
 } from "@/lib/coffer-api";
 import { manualPayrollCsv, type ManualPayrollLine } from "@/lib/payroll-manual";
+import { connectWallet, type Address } from "@/lib/vault";
 import { canManagePayroll } from "@/lib/workspace-access";
 
 const csvHeader =
@@ -28,11 +29,13 @@ const emptyManualLine: ManualPayrollLine = {
   payoutAccount: "",
   grossAmountAtomic: "",
 };
-const payrollAssets = [
-  { id: "mock:near:usdc", label: "Mock USDC · NEAR-like" },
+const mockPayrollAssets = [
+  { id: "mock:celo:usdc", label: "Mock USDC · Celo-like" },
   { id: "mock:base:usdc", label: "Mock USDC · Base-like" },
-  { id: "near:testnet:native", label: "Native testnet NEAR · evidence only" },
-] as const;
+];
+// A sent transfer's hash is kept until the API has bound it, so a lost
+// reconcile request can never lead to paying the same line twice.
+const sentPayoutKey = (itemId: string) => `coffer_payout_tx:${itemId}`;
 
 function message(error: unknown): string {
   if (error instanceof ApiError) {
@@ -85,8 +88,15 @@ export function AuthenticatedPayroll() {
 }
 
 function FinancePayroll() {
-  const { currentOrganization, session } = useAuth();
+  const { currentOrganization, session, sessionWallet } = useAuth();
   const organizationId = currentOrganization?.id;
+  const [celoAsset, setCeloAsset] = useState<{
+    id: string;
+    label: string;
+  } | null>(null);
+  const payrollAssets = celoAsset
+    ? [celoAsset, ...mockPayrollAssets]
+    : mockPayrollAssets;
   const [batches, setBatches] = useState<PayrollSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selected, setSelected] = useState<PayrollBatch | null>(null);
@@ -101,7 +111,7 @@ function FinancePayroll() {
     useState<ManualPayrollLine>(emptyManualLine);
   const [manualEntryError, setManualEntryError] = useState("");
   const [reference, setReference] = useState("");
-  const [assetId, setAssetId] = useState("mock:near:usdc");
+  const [assetId, setAssetId] = useState("mock:celo:usdc");
   const [perEmployeeCapAtomic, setPerEmployeeCapAtomic] = useState("100000000");
   const [batchCapAtomic, setBatchCapAtomic] = useState("1000000000");
   const [csv, setCsv] = useState(`${csvHeader}\n`);
@@ -136,6 +146,17 @@ function FinancePayroll() {
   useEffect(() => {
     if (!organizationId) return;
     let active = true;
+    // Payouts only exist for the configured Celo token; without it, mock assets only.
+    cofferApi
+      .vaultOverview(organizationId)
+      .then(({ asset }) => {
+        if (active && asset)
+          setCeloAsset({
+            id: asset.assetId,
+            label: `${asset.symbol} · Celo Sepolia · wallet payouts`,
+          });
+      })
+      .catch(() => undefined);
     cofferApi
       .payrollBatches(organizationId)
       .then(async (next) => ({
@@ -224,7 +245,7 @@ function FinancePayroll() {
       userId,
       legalName: member?.displayName ?? "",
       payoutAccount:
-        member?.wallets.find(({ network }) => network === "testnet")
+        member?.wallets.find(({ network }) => network === "eip155")
           ?.accountId ?? "",
     }));
   };
@@ -298,28 +319,50 @@ function FinancePayroll() {
     }
   };
 
-  const preparePayout = async () => {
+  const payWithWallet = async () => {
     if (!organizationId || !selected) return;
-    const signerAccountId = session?.wallets.find(
-      ({ network }) => network === "testnet",
+    const signerAddress = session?.wallets.find(
+      ({ network }) => network === "eip155",
     )?.accountId;
-    if (!signerAccountId) {
-      setError(
-        "NEAR payroll payouts are moving to Celo; there is no NEAR wallet to sign with.",
-      );
+    if (!signerAddress) {
+      setError("Sign in with a wallet to pay payroll.");
       return;
     }
     setBusy(true);
     setError("");
     try {
-      setPayout(
-        await cofferApi.preparePayrollPayout(
+      let run = await cofferApi.preparePayrollPayout(
+        organizationId,
+        selected.id,
+        signerAddress,
+        `payroll:${selected.id}:v${selected.version}`,
+      );
+      setPayout(run);
+      // One transfer per line, in order; stop at the first failure.
+      for (const item of run.items) {
+        if (!item.transaction) continue;
+        let hash = localStorage.getItem(sentPayoutKey(item.id));
+        if (!hash) {
+          const { wallet } = await connectWallet(
+            item.transaction.chainId,
+            await sessionWallet(),
+          );
+          hash = await wallet.sendTransaction({
+            to: item.transaction.to as Address,
+            data: item.transaction.data as `0x${string}`,
+          });
+          localStorage.setItem(sentPayoutKey(item.id), hash);
+        }
+        run = await cofferApi.reconcilePayrollPayout(
           organizationId,
           selected.id,
-          signerAccountId,
-          `payroll:${selected.id}:v${selected.version}`,
-        ),
-      );
+          item.id,
+          hash,
+        );
+        localStorage.removeItem(sentPayoutKey(item.id));
+        setPayout(run);
+      }
+      await load(selected.id);
     } catch (cause) {
       setError(message(cause));
     } finally {
@@ -518,18 +561,17 @@ function FinancePayroll() {
                     !["APPROVED", "PROCESSING", "SETTLED"].includes(
                       selected.status,
                     ) ||
-                    !selected.assetId.startsWith("near:testnet:")
+                    !selected.assetId.startsWith("eip155:")
                   }
-                  onClick={() => void preparePayout()}
+                  onClick={() => void payWithWallet()}
                 >
-                  Prepare wallet payouts
+                  Pay from wallet
                 </button>
               </div>
-              {!selected.assetId.startsWith("near:testnet:") && (
+              {!selected.assetId.startsWith("eip155:") && (
                 <p className="api-empty" role="status">
                   Mock batches stop after review and approval. Create a new
-                  batch using Native testnet NEAR to prepare wallet-signed
-                  payouts.
+                  batch in the Celo token to pay employees from your wallet.
                 </p>
               )}
               {payout && (
@@ -542,8 +584,8 @@ function FinancePayroll() {
                     <span>{payout.signerAccountId}</span>
                   </div>
                   <p>
-                    Each wallet approval is reconciled against the exact
-                    approved employee transfer before settlement.
+                    Each transfer settles only once the chain finalizes the
+                    exact approved amount to the employee.
                   </p>
                   {payout.items.map((item) => (
                     <div key={item.id} className="button-row">
@@ -553,9 +595,6 @@ function FinancePayroll() {
                         )?.employeeCode ?? "Payroll line"}{" "}
                         · {item.status}
                       </span>
-                      {item.transaction && (
-                        <small>NEAR payout signing is moving to Celo.</small>
-                      )}
                       {item.status === "RECONCILING" &&
                         item.transactionHash && (
                           <button

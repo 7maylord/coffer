@@ -17,9 +17,10 @@ import {
 import { assetLabel, formatAtomic, parseAtomic } from "@/lib/atomic";
 import { canWriteInvoices } from "@/lib/workspace-access";
 
-const CURRENCY = "near:testnet:native";
-const decimalsFor = (assetId: string) =>
-  assetId === "near:testnet:native" ? 24 : 6;
+// Without a vault, invoices use the mock asset and the mock settlement.
+const CURRENCY = "mock:celo:usdc";
+// ponytail: both the mock asset and the vault's USDC have 6 decimals; read the vault asset's decimals if that changes.
+const decimalsFor = (_assetId: string) => 6;
 
 type DraftValues = {
   invoiceNumber: string;
@@ -323,7 +324,7 @@ export function AuthenticatedInvoices() {
             <span className="eyebrow">BACKEND RECORDS</span>
             <h2>Invoices</h2>
           </div>
-          <span className="api-mode">VERIFIED NEAR SETTLEMENT</span>
+          <span className="api-mode">VERIFIED SETTLEMENT</span>
         </div>
         {loading ? (
           <p className="api-empty">Loading tenant-scoped invoices…</p>
@@ -440,13 +441,13 @@ export function AuthenticatedInvoices() {
                   <option value={vaultAsset}>
                     USDC on Celo · paid into your vault
                   </option>
-                  <option value={CURRENCY}>NEAR · testnet</option>
+                  <option value={CURRENCY}>Mock USDC · test only</option>
                 </select>
               </label>
             )}
             <div className="form-grid">
               <label>
-                Amount · {intoVault(values.currency) ? "USDC" : "NEAR"}
+                Amount · {intoVault(values.currency) ? "USDC" : "Mock USDC"}
                 <input
                   required
                   inputMode="decimal"
@@ -464,11 +465,11 @@ export function AuthenticatedInvoices() {
                 </label>
               ) : (
                 <label>
-                  NEAR recipient
+                  Mock recipient
                   <input
                     required
                     maxLength={200}
-                    placeholder="treasury.testnet"
+                    placeholder="treasury"
                     value={values.payeeDestination}
                     onChange={(event) =>
                       setValues({

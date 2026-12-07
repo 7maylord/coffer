@@ -57,8 +57,8 @@ test("J-01 creates an issued invoice and exposes verified wallet settlement", as
   await page.getByLabel("Customer name").fill("Full-stack Customer");
   await page.getByLabel("Customer email").fill("customer@example.test");
   await page.getByLabel("Line item").fill("Synthetic integration work");
-  await page.getByLabel("Amount · NEAR").fill("12.500001");
-  await page.getByLabel("NEAR recipient").fill("merchant.testnet");
+  await page.getByLabel("Amount · Mock USDC").fill("12.500001");
+  await page.getByLabel("Mock recipient").fill("mock-recipient");
   await page.getByRole("button", { name: "Create draft" }).click();
 
   await expect(

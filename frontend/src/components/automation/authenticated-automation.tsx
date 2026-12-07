@@ -139,7 +139,7 @@ export function AuthenticatedCfo() {
     workspace?.proposals.find((proposal) => proposal.id === selectedId) ?? null;
   const source = treasury?.accounts.find(
     (account) =>
-      account.accountType === "ASSET" && account.assetId === "mock:near:usdc",
+      account.accountType === "ASSET" && account.assetId === "mock:celo:usdc",
   );
   const canCreate = role ? canCreateCfoProposal(role) : false;
   const canDecide = role ? canDecideCfoProposal(role) : false;
@@ -562,7 +562,7 @@ export function AuthenticatedAgents() {
   const canPurchase = role ? canPurchaseForAgent(role) : false;
   const canApprove = role ? canApproveAgentPurchase(role) : false;
   const wallet = session?.wallets.find(
-    (item) => item.network === "testnet",
+    (item) => item.network === "eip155",
   )?.accountId;
 
   const run = async (action: () => Promise<unknown>) => {
@@ -803,7 +803,7 @@ function AgentReview({
   const purchase = purchases[0];
   const proposal = purchase?.financialProposal;
   const approvedByCurrent = proposal?.approvals.some(
-    (item) => item.approverNearAccountId === wallet,
+    (item) => item.approverWalletAddress === wallet,
   );
   return (
     <>

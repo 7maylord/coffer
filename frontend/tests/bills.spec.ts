@@ -18,7 +18,7 @@ async function authenticated(page: Page, role: string) {
         userId,
         expiresAt: "2099-11-02T12:00:00.000Z",
         email: null,
-        wallets: [{ network: "testnet", accountId: "owner.testnet" }],
+        wallets: [{ network: "eip155", accountId: "0x00000000000000000000000000000000000000a1" }],
         memberships: [{ organizationId: orgId, role }],
       },
     }),
