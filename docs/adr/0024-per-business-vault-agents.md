@@ -26,11 +26,12 @@ nonce and only one may run.
    before every send and signs with the business key if it matches, with the
    legacy shared key if that matches, and otherwise treats the agent as paused.
    `VAULT_AGENT_PRIVATE_KEY` is optional and only serves unrotated vaults.
-3. **Nonces under a database lock.** Every signing address (business agents,
-   legacy key, funder) takes a Postgres advisory lock, uses
-   `max(stored next nonce, chain pending count)`, signs, records the pending
-   hash and stores the next nonce in one transaction, then broadcasts after
-   commit. Several processor instances may now run.
+3. **Signing under a database lock.** Every signing address (business agents,
+   legacy key, funder) takes a Postgres advisory lock and, while holding it,
+   reads the node's pending nonce, signs, records the pending hash and
+   broadcasts. The next signer's read then includes that transaction, so
+   several processor instances may run. No nonce is stored: a broadcast the node
+   never took leaves no gap, because the next signer reuses its nonce.
 4. **Coffer pays the agents' gas.** A funder key (`GAS_FUNDER_PRIVATE_KEY`)
    sends CELO to a business agent whose balance is below a minimum, only when
    that agent is the on-chain agent of a bound, factory-verified vault. At most
@@ -45,8 +46,9 @@ nonce and only one may run.
   persistent key encryption key.
 - The funder is a new hot key. A leak loses its balance, and the caps only bound
   what Coffer itself sends. Keep it funded with small testnet amounts.
-- When a pending transaction is given up as unknown, the stored nonce is reset
-  to the chain's pending count. A transaction still in a mempool can then be
-  replaced. Acceptable on testnet; revisit with the KMS signer.
+- The node's pending count is trusted. A load-balanced RPC whose nodes lag can
+  hand out one nonce twice; only one of the two transactions can mine, and the
+  other ends UNKNOWN for an operator. No double spend, but a stall. Use a single
+  RPC endpoint per environment.
 - Owners must rotate each existing vault once; until then the shared key keeps
   signing for it.
