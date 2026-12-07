@@ -16,7 +16,11 @@ import {
   type Payslip,
 } from "@/lib/coffer-api";
 import { manualPayrollCsv, type ManualPayrollLine } from "@/lib/payroll-manual";
-import { connectWallet, type Address } from "@/lib/vault";
+import {
+  assertPayrollTransfer,
+  connectWallet,
+  type Address,
+} from "@/lib/vault";
 import { canManagePayroll } from "@/lib/workspace-access";
 
 const csvHeader =
@@ -343,6 +347,14 @@ function FinancePayroll() {
         if (!item.transaction) continue;
         let hash = localStorage.getItem(sentPayoutKey(item.id));
         if (!hash) {
+          const line = selected.lines.find(
+            ({ id }) => id === item.payrollLineId,
+          );
+          if (!line) throw new Error("Payout does not match a payroll line.");
+          assertPayrollTransfer(item.transaction, selected.assetId, {
+            payoutAccount: line.profile.payoutAccount,
+            netAmountAtomic: line.netAmountAtomic,
+          });
           const { wallet } = await connectWallet(
             item.transaction.chainId,
             await sessionWallet(),

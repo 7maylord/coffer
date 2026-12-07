@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { encodeAbiParameters, encodeEventTopics } from "viem";
 import {
+  encodeAbiParameters,
+  encodeEventTopics,
+  encodeFunctionData,
+} from "viem";
+import {
+  assertPayrollTransfer,
   bindingMessage,
   createdVault,
+  erc20Abi,
   documentSha256,
   factoryAbi,
   type Address,
@@ -72,4 +78,25 @@ test("hashes the bill document locally with sha256", async () => {
     await documentSha256(new Blob(["abc"])),
     "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
   );
+});
+
+test("signs a payroll payout only if it is the approved transfer", () => {
+  const token = `0x${"7".repeat(40)}` as Address;
+  const employee = `0x${"e".repeat(40)}` as Address;
+  const assetId = `eip155:11142220:erc20:${token}`;
+  const line = { payoutAccount: employee, netAmountAtomic: "1000000" };
+  const transfer = (to: Address, amount: bigint) =>
+    encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amount] });
+  const tx = { chainId: 11142220, to: token, data: transfer(employee, 1000000n) };
+  assert.doesNotThrow(() => assertPayrollTransfer(tx, assetId, line));
+  // A compromised API must not get the wallet to sign anything else.
+  for (const bad of [
+    { ...tx, chainId: 42220 },
+    { ...tx, to: `0x${"8".repeat(40)}` },
+    { ...tx, data: transfer(OWNER, 1000000n) },
+    { ...tx, data: transfer(employee, 1000001n) },
+    { ...tx, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [employee, 1000000n] }) },
+  ]) {
+    assert.throws(() => assertPayrollTransfer(bad, assetId, line));
+  }
 });

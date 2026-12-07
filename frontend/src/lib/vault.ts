@@ -3,6 +3,7 @@ import {
   createWalletClient,
   custom,
   decodeEventLog,
+  decodeFunctionData,
   defineChain,
   parseAbi,
   type EIP1193Provider,
@@ -89,6 +90,25 @@ export function createdVault(
 }
 
 /** sha256 of a bill document, computed locally: the file itself never leaves the browser. */
+/** Refuse to sign a payroll payout unless it is exactly the approved line paid in the batch token. */
+export function assertPayrollTransfer(
+  tx: { chainId: number; to: string; data: string },
+  assetId: string,
+  line: { payoutAccount: string; netAmountAtomic: string },
+): void {
+  const [, chainId, , token] = assetId.split(":");
+  const call = decodeFunctionData({ abi: erc20Abi, data: tx.data as Hex });
+  if (
+    String(tx.chainId) !== chainId ||
+    tx.to.toLowerCase() !== token?.toLowerCase() ||
+    call.functionName !== "transfer" ||
+    call.args[0].toLowerCase() !== line.payoutAccount.toLowerCase() ||
+    call.args[1] !== BigInt(line.netAmountAtomic)
+  ) {
+    throw new Error("The payout transaction does not match the approved payroll.");
+  }
+}
+
 export async function documentSha256(file: Blob): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",
