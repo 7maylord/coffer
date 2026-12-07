@@ -455,35 +455,25 @@ describe('durable settlement', () => {
   });
 
   it('AB-02 persists only a verified, bounded Finance Agent decision once', async () => {
-    const deploymentDigest = 'a'.repeat(64);
     const financeEnvironment = parseEnvironment({
       DATABASE_URL: environment.DATABASE_URL,
-      AI_CFO_PROVIDER: 'near-ai',
-      NEAR_AI_CFO_ENABLED: 'true',
-      NEAR_AI_API_KEY: 'integration-only-key',
-      NEAR_AI_ALLOWED_DEPLOYMENT_DIGESTS: deploymentDigest,
+      AI_CFO_PROVIDER: 'deepseek',
+      DEEPSEEK_API_KEY: 'integration-only-key',
     });
     const sourceRun = await prisma.financeAgentRun.findUniqueOrThrow({
       where: { id: financeAgentRunId },
     });
     let received: CfoInferenceInput | undefined;
     const inference: CfoInferenceAdapter = {
-      provider: 'near-ai-cloud',
-      model: financeEnvironment.NEAR_AI_MODEL,
+      provider: 'deepseek',
+      model: financeEnvironment.DEEPSEEK_MODEL,
       infer: async (input) => {
         if (input.records[0]?.id === sourceRun.invoiceId) received = input;
         return {
-          provider: 'near-ai-cloud',
-          model: financeEnvironment.NEAR_AI_MODEL,
+          provider: 'deepseek',
+          model: financeEnvironment.DEEPSEEK_MODEL,
           providerRequestId: `verified-${suffix}`,
-          attestationStatus: 'VERIFIED_PROVIDER_TEE',
-          verificationEvidence: {
-            verificationMethod: 'nearai-inference-sdk-v0.3',
-            signatureKind: 'provider_tee',
-            signingAlgo: 'ed25519',
-            signingAddress: 'b'.repeat(64),
-            deploymentDigests: [deploymentDigest],
-          },
+          attestationStatus: 'NOT_REQUESTED',
           output: {
             allocations: [
               {
@@ -539,10 +529,10 @@ describe('durable settlement', () => {
       expect(run).toMatchObject({
         state: 'DECISION_VERIFIED',
         inferenceStatus: 'VERIFIED',
-        inferenceProvider: 'near-ai-cloud',
-        inferenceModel: financeEnvironment.NEAR_AI_MODEL,
+        inferenceProvider: 'deepseek',
+        inferenceModel: financeEnvironment.DEEPSEEK_MODEL,
         providerRequestId: `verified-${suffix}`,
-        attestationStatus: 'VERIFIED_PROVIDER_TEE',
+        attestationStatus: 'NOT_REQUESTED',
         inputDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
         responseDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
         errorCode: null,
@@ -925,7 +915,7 @@ describe('durable settlement', () => {
         },
         inference: {
           status: 'VERIFIED',
-          attestationStatus: 'VERIFIED_PROVIDER_TEE',
+          attestationStatus: 'NOT_REQUESTED',
         },
         policy: {
           outcome: 'ALLOW',
@@ -1045,7 +1035,7 @@ describe('durable settlement', () => {
               reason: 'Unverified fixture output',
               supportingRecordIds: input.records.map(({ id }) => id),
               confidenceBps: 5000,
-              uncertainty: 'No verified provider evidence',
+              uncertainty: 'Mock CFO output',
             },
           ],
           summary: 'This output must not be accepted',
@@ -1081,7 +1071,7 @@ describe('durable settlement', () => {
       inferenceStatus: 'FAILED',
       attestationStatus: 'NOT_REQUESTED',
       decision: null,
-      errorCode: 'ATTESTATION_UNVERIFIED',
+      errorCode: 'PROVIDER_UNVERIFIED',
       version: 2,
     });
     expect(

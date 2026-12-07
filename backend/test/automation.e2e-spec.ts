@@ -183,7 +183,7 @@ describe('J-02/J-03 automation API (e2e)', () => {
       .expect(200);
     expect(workspace.body).toMatchObject({
       providerMode: 'mock',
-      nearAiEnabled: false,
+      externalCallsEnabled: false,
       attestationVerification: 'not-requested',
       proposals: [expect.objectContaining({ id: created.body.id })],
     });

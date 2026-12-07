@@ -199,26 +199,12 @@ export class FinanceAgentOutboxProcessor implements OnModuleDestroy {
     }
 
     const responseDigest = digest(result.output);
-    const evidence = result.verificationEvidence;
-    const approved = new Set(
-      this.environment.NEAR_AI_ALLOWED_DEPLOYMENT_DIGESTS,
-    );
-    if (
-      result.provider !== 'near-ai-cloud' ||
-      result.provider !== this.inference.provider ||
-      result.model !== this.inference.model ||
-      result.attestationStatus !== 'VERIFIED_PROVIDER_TEE' ||
-      !evidence ||
-      evidence.signatureKind !== 'provider_tee' ||
-      evidence.signingAlgo !== 'ed25519' ||
-      evidence.deploymentDigests.length === 0 ||
-      evidence.deploymentDigests.some((value) => !approved.has(value))
-    ) {
+    if (!financeAgentDecides(result, this.inference)) {
       await this.fail(
         run.id,
         now,
         inputDigest,
-        'ATTESTATION_UNVERIFIED',
+        'PROVIDER_UNVERIFIED',
         result,
         responseDigest,
       );
@@ -259,7 +245,6 @@ export class FinanceAgentOutboxProcessor implements OnModuleDestroy {
           responseDigest,
           providerRequestId: result.providerRequestId,
           attestationStatus: result.attestationStatus,
-          verificationEvidence: evidence,
           decision,
           decidedAt: now,
           version: { increment: 1 },
@@ -712,7 +697,6 @@ export class FinanceAgentOutboxProcessor implements OnModuleDestroy {
         responseDigest,
         providerRequestId: result?.providerRequestId,
         attestationStatus: result?.attestationStatus ?? 'UNAVAILABLE',
-        verificationEvidence: result?.verificationEvidence,
         errorCode,
         decidedAt: now,
         version: { increment: 1 },
@@ -735,6 +719,18 @@ export class FinanceAgentOutboxProcessor implements OnModuleDestroy {
     await this.loop;
     await this.prisma.$disconnect();
   }
+}
+
+/** Only the configured external model's own output can drive an automatic decision; the mock never does (ADR-0023). */
+export function financeAgentDecides(
+  result: { provider: string; model: string },
+  configured: { provider: string; model: string },
+): boolean {
+  return (
+    configured.provider !== 'mock-cfo' &&
+    result.provider === configured.provider &&
+    result.model === configured.model
+  );
 }
 
 export function financeAgentPolicyState(outcome: PolicyOutcome): string {

@@ -131,16 +131,16 @@ export const cfoWorkspaceSchema: SchemaObject = {
   additionalProperties: false,
   required: [
     'providerMode',
-    'nearAiEnabled',
+    'externalCallsEnabled',
     'attestationVerification',
     'proposals',
   ],
   properties: {
-    providerMode: { type: 'string', enum: ['mock', 'near-ai'] },
-    nearAiEnabled: { type: 'boolean' },
+    providerMode: { type: 'string', enum: ['mock', 'deepseek'] },
+    externalCallsEnabled: { type: 'boolean' },
     attestationVerification: {
       type: 'string',
-      enum: ['not-requested', 'provider-tee'],
+      enum: ['not-requested'],
     },
     proposals: { type: 'array', items: cfoProposalSchema },
   },

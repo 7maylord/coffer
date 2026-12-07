@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  financeAgentDecides,
   financeAgentPolicyState,
   isSeededProcurementAgent,
 } from './finance-agent-outbox.processor.js';
@@ -37,5 +38,25 @@ describe('Finance Agent procurement selection', () => {
         vendorAllowlist: ['unregistered-vendor'],
       }),
     ).toBe(false);
+  });
+});
+
+describe('Finance Agent inference gate', () => {
+  const deepseek = { provider: 'deepseek', model: 'deepseek-flash' };
+
+  it('decides only on output from the configured external model', () => {
+    expect(financeAgentDecides(deepseek, deepseek)).toBe(true);
+    // A swapped model or provider is not what the owner configured.
+    expect(financeAgentDecides({ ...deepseek, model: 'other' }, deepseek)).toBe(
+      false,
+    );
+    expect(
+      financeAgentDecides({ ...deepseek, provider: 'other' }, deepseek),
+    ).toBe(false);
+  });
+
+  it('never lets the mock CFO make an automatic decision', () => {
+    const mock = { provider: 'mock-cfo', model: 'deterministic-allocation-v1' };
+    expect(financeAgentDecides(mock, mock)).toBe(false);
   });
 });

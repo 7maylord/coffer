@@ -190,11 +190,8 @@ export class AutomationService {
   async cfoWorkspace(organizationId: string) {
     return {
       providerMode: this.environment.AI_CFO_PROVIDER,
-      nearAiEnabled: this.environment.NEAR_AI_CFO_ENABLED,
-      attestationVerification:
-        this.environment.AI_CFO_PROVIDER === 'near-ai'
-          ? ('provider-tee' as const)
-          : ('not-requested' as const),
+      externalCallsEnabled: this.environment.AI_CFO_PROVIDER !== 'mock',
+      attestationVerification: 'not-requested' as const,
       proposals: await this.store.cfoProposals(organizationId),
     };
   }

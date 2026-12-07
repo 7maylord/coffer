@@ -165,7 +165,7 @@ describe('AutomationService CFO proposals', () => {
     });
     await expect(test.service.cfoWorkspace(organizationId)).resolves.toEqual({
       providerMode: 'mock',
-      nearAiEnabled: false,
+      externalCallsEnabled: false,
       attestationVerification: 'not-requested',
       proposals,
     });

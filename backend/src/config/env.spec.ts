@@ -10,7 +10,6 @@ describe('environment safety', () => {
     { DATABASE_URL: 'https://example.test' },
     { REDIS_URL: 'file:///tmp/private' },
     { STRICT_TEE_ATTESTATION: 'false' },
-    { FEATURE_PRIVATE_AI: 'true' },
     { FEATURE_PAYROLL_BATCH_PAYOUT: 'true' },
     { FEATURE_MULTI_TENANT_BILLING: 'true' },
   ])('rejects unsupported or unsafe configuration: %o', (input) => {
@@ -87,54 +86,42 @@ describe('environment safety', () => {
     );
   });
 
-  it('keeps mock automation explicit and requires credentials for NEAR AI', () => {
+  it('keeps mock automation explicit and requires a key for DeepSeek', () => {
     expect(parseEnvironment({ FEATURE_AGENT_EXECUTION: 'true' })).toMatchObject(
-      {
-        FEATURE_AGENT_EXECUTION: true,
-        AI_CFO_PROVIDER: 'mock',
-        NEAR_AI_CFO_ENABLED: false,
-      },
+      { FEATURE_AGENT_EXECUTION: true, AI_CFO_PROVIDER: 'mock' },
     );
-    expect(() => parseEnvironment({ AI_CFO_PROVIDER: 'near-ai' })).toThrow(
+    expect(() => parseEnvironment({ AI_CFO_PROVIDER: 'deepseek' })).toThrow(
       'Invalid configuration: AI_CFO_PROVIDER',
     );
     expect(
       parseEnvironment({
-        AI_CFO_PROVIDER: 'near-ai',
-        NEAR_AI_CFO_ENABLED: 'true',
-        NEAR_AI_API_KEY: 'server-only-test-key',
-        NEAR_AI_ALLOWED_DEPLOYMENT_DIGESTS: 'a'.repeat(64),
+        AI_CFO_PROVIDER: 'deepseek',
+        DEEPSEEK_API_KEY: 'server-only-test-key',
       }),
     ).toMatchObject({
-      AI_CFO_PROVIDER: 'near-ai',
-      NEAR_AI_CFO_ENABLED: true,
+      AI_CFO_PROVIDER: 'deepseek',
+      DEEPSEEK_BASE_URL: 'https://api.deepseek.com',
+      DEEPSEEK_MODEL: 'deepseek-flash',
     });
+    // The key travels in a header; never send it to a plain-HTTP endpoint.
+    expect(() =>
+      parseEnvironment({
+        AI_CFO_PROVIDER: 'deepseek',
+        DEEPSEEK_API_KEY: 'server-only-test-key',
+        DEEPSEEK_BASE_URL: 'http://api.deepseek.com',
+      }),
+    ).toThrow('DEEPSEEK_BASE_URL');
   });
 
-  it('enables private AI only for the direct provider with an approved deployment', () => {
-    const required = {
+  it('ignores removed NEAR AI settings and no longer offers private AI', () => {
+    // ADR-0023: old .env files must not take the API down.
+    const parsed = parseEnvironment({
+      NEAR_AI_API_KEY: 'old-key',
+      NEAR_AI_CFO_ENABLED: 'true',
       FEATURE_PRIVATE_AI: 'true',
-      PRIVATE_AI_PROVIDER: 'near-ai',
-      NEAR_AI_API_KEY: 'server-only-test-key',
-      ENCRYPTION_KEY_BASE64: Buffer.alloc(32, 1).toString('base64'),
-      NEAR_AI_ALLOWED_DEPLOYMENT_DIGESTS: 'a'.repeat(64),
-    };
-    expect(parseEnvironment(required)).toMatchObject({
-      FEATURE_PRIVATE_AI: true,
-      NEAR_AI_ALLOWED_DEPLOYMENT_DIGESTS: ['a'.repeat(64)],
     });
-    expect(() =>
-      parseEnvironment({
-        ...required,
-        NEAR_AI_BASE_URL: 'https://near-ai-proxy.example.test/v1',
-      }),
-    ).toThrow('Invalid configuration: FEATURE_PRIVATE_AI');
-    expect(() =>
-      parseEnvironment({
-        ...required,
-        NEAR_AI_ALLOWED_DEPLOYMENT_DIGESTS: 'not-a-digest',
-      }),
-    ).toThrow('Invalid configuration: NEAR_AI_ALLOWED_DEPLOYMENT_DIGESTS');
+    expect(parsed).not.toHaveProperty('FEATURE_PRIVATE_AI');
+    expect(parsed).not.toHaveProperty('NEAR_AI_API_KEY');
   });
 
   it.each(['yes', '1', '', 'TRUE', 'tru'])(

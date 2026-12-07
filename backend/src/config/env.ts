@@ -12,16 +12,6 @@ const optionalSecret = z.preprocess(
   (value) => (value === '' ? undefined : value),
   z.string().trim().min(1).max(16_384).optional(),
 );
-const deploymentDigests = z.preprocess(
-  (value) =>
-    typeof value === 'string' && value.trim()
-      ? value.split(',').map((entry) => entry.trim())
-      : [],
-  z
-    .array(z.string().regex(/^[0-9a-f]{64}$/))
-    .min(0)
-    .max(20),
-);
 const optionalEvmAddress = z.preprocess(
   (value) => (value === '' ? undefined : value),
   z
@@ -58,12 +48,7 @@ const envSchema = z
     SETTLEMENT_MODE: z.literal('mock').default('mock'),
     LIVE_TRANSFERS_ENABLED: featureFlag,
     FEATURE_AGENT_EXECUTION: featureFlag,
-    NEAR_AI_CFO_ENABLED: featureFlag,
-    AI_CFO_PROVIDER: z.enum(['mock', 'near-ai']).default('mock'),
-    FEATURE_PRIVATE_AI: featureFlag,
-    PRIVATE_AI_PROVIDER: z
-      .enum(['unavailable', 'near-ai'])
-      .default('unavailable'),
+    AI_CFO_PROVIDER: z.enum(['mock', 'deepseek']).default('mock'),
     FEATURE_PAYROLL_BATCH_PAYOUT: featureFlag,
     FEATURE_MULTI_TENANT_BILLING: disabled,
     STRICT_TEE_ATTESTATION: z
@@ -94,11 +79,10 @@ const envSchema = z
       (value) => (value === '' ? undefined : value),
       serviceUrl(['https:', 'http:']).optional(),
     ),
-    NEAR_AI_BASE_URL: serviceUrl(['https:']).default(
-      'https://cloud-api.near.ai/v1',
+    DEEPSEEK_BASE_URL: serviceUrl(['https:']).default(
+      'https://api.deepseek.com',
     ),
-    NEAR_AI_API_KEY: optionalSecret,
-    NEAR_AI_ALLOWED_DEPLOYMENT_DIGESTS: deploymentDigests,
+    DEEPSEEK_API_KEY: optionalSecret,
     ENCRYPTION_KEY_BASE64: optionalSecret,
     ENCRYPTION_KEY_VERSION: z
       .string()
@@ -106,13 +90,11 @@ const envSchema = z
       .min(1)
       .max(100)
       .default('local-ephemeral-v1'),
-    NEAR_AI_MODEL: z
+    DEEPSEEK_MODEL: z
       .string()
       .trim()
-      .min(3)
-      .max(200)
-      .regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/)
-      .default('z-ai/glm-5.3-flash'),
+      .regex(/^[A-Za-z0-9._-]{3,100}$/)
+      .default('deepseek-flash'),
   })
   .superRefine((value, context) => {
     if (value.LIVE_TRANSFERS_ENABLED && !value.CELO_VAULT_ENABLED) {
@@ -169,40 +151,11 @@ const envSchema = z
           'Payroll payouts require the Celo vault config on Celo Sepolia',
       });
     }
-    if (
-      value.AI_CFO_PROVIDER === 'near-ai' &&
-      (!value.NEAR_AI_CFO_ENABLED ||
-        !value.NEAR_AI_API_KEY ||
-        value.NEAR_AI_ALLOWED_DEPLOYMENT_DIGESTS.length === 0 ||
-        new URL(value.NEAR_AI_BASE_URL).origin !== 'https://cloud-api.near.ai')
-    ) {
+    if (value.AI_CFO_PROVIDER === 'deepseek' && !value.DEEPSEEK_API_KEY) {
       context.addIssue({
         code: 'custom',
         path: ['AI_CFO_PROVIDER'],
-        message:
-          'NEAR AI CFO requires its feature flag, server API key, pinned provider, and approved deployment digest',
-      });
-    }
-    if (value.NEAR_AI_CFO_ENABLED && value.AI_CFO_PROVIDER !== 'near-ai') {
-      context.addIssue({
-        code: 'custom',
-        path: ['NEAR_AI_CFO_ENABLED'],
-        message: 'NEAR AI CFO flag requires the near-ai provider',
-      });
-    }
-    if (
-      value.FEATURE_PRIVATE_AI &&
-      (value.PRIVATE_AI_PROVIDER !== 'near-ai' ||
-        !value.NEAR_AI_API_KEY ||
-        !value.ENCRYPTION_KEY_BASE64 ||
-        value.NEAR_AI_ALLOWED_DEPLOYMENT_DIGESTS.length === 0 ||
-        new URL(value.NEAR_AI_BASE_URL).origin !== 'https://cloud-api.near.ai')
-    ) {
-      context.addIssue({
-        code: 'custom',
-        path: ['FEATURE_PRIVATE_AI'],
-        message:
-          'Private AI requires the direct NEAR AI provider, API key, persistent encryption key, and approved deployment digest',
+        message: 'DeepSeek CFO requires a server API key',
       });
     }
   });

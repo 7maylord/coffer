@@ -1,19 +1,6 @@
-import type { MeasuredDeployment } from '@nearai/inference-sdk/node';
 import { parseEnvironment } from '../config/env.js';
-import {
-  nearAiDeploymentDigest,
-  type NearAiInferenceClient,
-} from '../payroll/near-ai-private.adapter.js';
-import { NearAiCfoInferenceAdapter } from './ai-adapters.js';
+import { DeepSeekCfoInferenceAdapter } from './ai-adapters.js';
 
-const deployment: MeasuredDeployment = {
-  appCompose: 'services:\n  model:\n    image: fixture@sha256:abc',
-  runtimeMeasurements: {
-    osImageHash: 'os-fixture',
-    composeHash: 'compose-fixture',
-  },
-};
-const deploymentDigest = nearAiDeploymentDigest(deployment);
 const input = {
   assetId: 'mock:base:usdc',
   maximumAmountAtomic: '1000000',
@@ -28,116 +15,97 @@ const input = {
     },
   ],
 };
+const decision = { allocations: [], summary: 'fixture' };
 
 const environment = () =>
   parseEnvironment({
-    AI_CFO_PROVIDER: 'near-ai',
-    NEAR_AI_CFO_ENABLED: 'true',
-    NEAR_AI_API_KEY: 'server-only-test-key',
-    NEAR_AI_ALLOWED_DEPLOYMENT_DIGESTS: deploymentDigest,
+    AI_CFO_PROVIDER: 'deepseek',
+    DEEPSEEK_API_KEY: 'server-only-test-key',
   });
 
-function client(
-  options: {
-    models?: unknown[];
-    model?: string;
-    signatureKind?: string;
-    deployment?: MeasuredDeployment;
-  } = {},
+function reply(
+  overrides: { content?: string; finishReason?: string; status?: number } = {},
 ) {
-  return {
-    verify: vi.fn().mockResolvedValue({
-      models: options.models ?? [{ deployment }],
-      verifiedAt: Date.now(),
+  return new Response(
+    JSON.stringify({
+      id: 'completion-1',
+      model: 'DeepSeek-V4.1-Flash-1017',
+      choices: [
+        {
+          finish_reason: overrides.finishReason ?? 'stop',
+          message: { content: overrides.content ?? JSON.stringify(decision) },
+        },
+      ],
     }),
-    chat: {
-      completions: {
-        create: vi.fn().mockResolvedValue({
-          id: 'completion-1',
-          model: options.model ?? 'z-ai/glm-5.3-flash',
-          choices: [
-            {
-              message: {
-                content: JSON.stringify({
-                  allocations: [],
-                  summary: 'fixture',
-                }),
-              },
-            },
-          ],
-        }),
-      },
-    },
-    verifyResponse: vi.fn().mockResolvedValue({
-      signatureKind: options.signatureKind ?? 'provider_tee',
-      signature: {
-        signer: { signingAlgo: 'ed25519', signingAddress: 'a'.repeat(64) },
-      },
-      attestations: [{ deployment: options.deployment ?? deployment }],
-    }),
-  } as unknown as NearAiInferenceClient;
+    { status: overrides.status ?? 200 },
+  );
 }
 
-describe('NearAiCfoInferenceAdapter', () => {
-  it('uses verified E2EE inference with scoped data and no tools', async () => {
-    const sdk = client();
-    const adapter = new NearAiCfoInferenceAdapter(environment(), sdk);
+describe('DeepSeekCfoInferenceAdapter', () => {
+  afterEach(() => vi.unstubAllGlobals());
 
-    await expect(adapter.infer(input)).resolves.toMatchObject({
-      provider: 'near-ai-cloud',
-      model: 'z-ai/glm-5.3-flash',
-      providerRequestId: 'completion-1',
-      attestationStatus: 'VERIFIED_PROVIDER_TEE',
-      verificationEvidence: {
-        verificationMethod: 'nearai-inference-sdk-v0.3',
-        signatureKind: 'provider_tee',
-        signingAlgo: 'ed25519',
-        signingAddress: 'a'.repeat(64),
-        deploymentDigests: [deploymentDigest],
-      },
-    });
-    expect(sdk.verify).toHaveBeenCalledWith('z-ai/glm-5.3-flash');
-    expect(sdk.verifyResponse).toHaveBeenCalledWith('completion-1');
-    const request = vi.mocked(sdk.chat.completions.create).mock.calls[0]![0];
-    expect(request).not.toHaveProperty('tools');
-    expect(JSON.stringify(request)).not.toContain('customer');
-  });
+  it('asks for deterministic JSON with no thinking and keeps the key in the auth header', async () => {
+    const fetch = vi.fn().mockResolvedValue(reply());
+    vi.stubGlobal('fetch', fetch);
 
-  it('fails closed before inference when attestation preflight is empty', async () => {
-    const sdk = client({ models: [] });
-    const adapter = new NearAiCfoInferenceAdapter(environment(), sdk);
-    await expect(adapter.infer(input)).rejects.toThrow('preflight');
-    expect(sdk.chat.completions.create).not.toHaveBeenCalled();
-  });
-
-  it('fails closed on model, receipt, and deployment mismatches', async () => {
-    await expect(
-      new NearAiCfoInferenceAdapter(
-        environment(),
-        client({ model: 'provider/other-model' }),
-      ).infer(input),
-    ).rejects.toThrow('model mismatch');
-    await expect(
-      new NearAiCfoInferenceAdapter(
-        environment(),
-        client({ signatureKind: 'gateway' }),
-      ).infer(input),
-    ).rejects.toThrow('model-TEE');
-    await expect(
-      new NearAiCfoInferenceAdapter(
-        environment(),
-        client({
-          deployment: { appCompose: 'unapproved', runtimeMeasurements: {} },
-        }),
-      ).infer(input),
-    ).rejects.toThrow('unapproved deployment');
-  });
-
-  it('fails when disabled', async () => {
-    const adapter = new NearAiCfoInferenceAdapter(
-      parseEnvironment({}),
-      client(),
+    const result = await new DeepSeekCfoInferenceAdapter(environment()).infer(
+      input,
     );
-    await expect(adapter.infer(input)).rejects.toThrow('disabled');
+
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://api.deepseek.com/chat/completions');
+    expect(new Headers(init.headers).get('authorization')).toBe(
+      'Bearer server-only-test-key',
+    );
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      model: 'deepseek-flash',
+      thinking: { type: 'disabled' },
+      temperature: 0,
+      response_format: { type: 'json_object' },
+    });
+    expect(body).not.toHaveProperty('tools');
+    expect(init.body).not.toContain('server-only-test-key');
+    // DeepSeek reports a versioned model name; we record what we configured.
+    expect(result).toEqual({
+      provider: 'deepseek',
+      model: 'deepseek-flash',
+      providerRequestId: 'completion-1',
+      attestationStatus: 'NOT_REQUESTED',
+      output: decision,
+    });
+  });
+
+  // Each of these would feed a partial or unparsed decision into the CFO flow.
+  it.each([
+    ['blank JSON-mode content', reply({ content: '   ' })],
+    ['a truncated reply', reply({ finishReason: 'length' })],
+    ['a filtered reply', reply({ finishReason: 'content_filter' })],
+    ['non-JSON content', reply({ content: 'not json' })],
+    ['an HTTP error', reply({ status: 503 })],
+  ])('rejects %s', async (_label, response) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    await expect(
+      new DeepSeekCfoInferenceAdapter(environment()).infer(input),
+    ).rejects.toThrow();
+  });
+
+  it('rejects when the request times out', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new DOMException('timed out', 'TimeoutError')),
+    );
+    await expect(
+      new DeepSeekCfoInferenceAdapter(environment()).infer(input),
+    ).rejects.toThrow();
+  });
+
+  it('never calls out when DeepSeek is not the configured provider', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    await expect(
+      new DeepSeekCfoInferenceAdapter(parseEnvironment({})).infer(input),
+    ).rejects.toThrow('disabled');
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

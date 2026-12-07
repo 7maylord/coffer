@@ -48,14 +48,8 @@ export type CfoInferenceResult = {
   provider: string;
   model: string;
   providerRequestId?: string;
-  attestationStatus: 'NOT_REQUESTED' | 'VERIFIED_PROVIDER_TEE';
-  verificationEvidence?: {
-    verificationMethod: 'nearai-inference-sdk-v0.3';
-    signatureKind: 'provider_tee';
-    signingAlgo: 'ed25519';
-    signingAddress: string;
-    deploymentDigests: string[];
-  };
+  // DeepSeek and the mock are not attested (ADR-0023).
+  attestationStatus: 'NOT_REQUESTED';
   output: unknown;
 };
 
