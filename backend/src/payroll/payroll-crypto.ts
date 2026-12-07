@@ -71,7 +71,7 @@ export class PayrollEnvelopeEncryption {
   }
 }
 
-function seal(key: Buffer, plaintext: Buffer, aad: string): Sealed {
+export function seal(key: Buffer, plaintext: Buffer, aad: string): Sealed {
   const nonce = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, nonce);
   cipher.setAAD(Buffer.from(aad));
@@ -82,7 +82,7 @@ function seal(key: Buffer, plaintext: Buffer, aad: string): Sealed {
   };
 }
 
-function open(
+export function open(
   key: Buffer,
   ciphertext: Buffer,
   nonce: Buffer,
@@ -99,7 +99,7 @@ function open(
   return Buffer.concat([decipher.update(body), decipher.final()]);
 }
 
-function decodeKey(value: string): Buffer {
+export function decodeKey(value: string): Buffer {
   const key = Buffer.from(value, 'base64');
   if (key.length !== 32 || key.toString('base64') !== value) {
     throw new Error('ENCRYPTION_KEY_BASE64 must encode exactly 32 bytes');

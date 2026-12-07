@@ -51,6 +51,7 @@ const environment = parseEnvironment({
   CELO_CHAIN_ID: String(CHAIN_ID),
   CELO_VAULT_FACTORY: `0x${'f'.repeat(40)}`,
   CELO_USDC_ADDRESS: TOKEN,
+  ENCRYPTION_KEY_BASE64: Buffer.alloc(32, 3).toString('base64'),
   VAULT_AGENT_PRIVATE_KEY: `0x${'9'.repeat(64)}`,
 });
 

@@ -211,6 +211,7 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
       CELO_CHAIN_ID: String(CHAIN_ID),
       CELO_VAULT_FACTORY: factory,
       CELO_USDC_ADDRESS: token,
+      ENCRYPTION_KEY_BASE64: Buffer.alloc(32, 3).toString('base64'),
       VAULT_AGENT_PRIVATE_KEY: agentKey,
     });
     const assets = new AssetRegistry();

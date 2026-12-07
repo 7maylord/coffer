@@ -200,6 +200,7 @@ model Organization {
   agentPurchases         AgentPurchase[]
   payrollAnalysisRuns    PayrollAnalysisRun[]
   payVaultBinding        PayVaultBinding?
+  vaultAgent             VaultAgent?
   payees                 Payee[]
   vendorBills            VendorBill[]
   vaultInvoices          VaultInvoice[]
@@ -1155,4 +1156,15 @@ model VaultInvoice {
 
   @@unique([invoiceId, organizationId])
   @@index([organizationId, status])
+}
+
+/// A business's own vault agent key, sealed under the key encryption key (ADR-0024). Never updated.
+model VaultAgent {
+  organizationId String       @id @db.Uuid
+  address        String       @unique
+  sealedKey      Bytes
+  keyNonce       Bytes
+  keyVersion     String
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 }

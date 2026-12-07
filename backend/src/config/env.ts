@@ -116,6 +116,14 @@ const envSchema = z
           'Celo vault requires the global live gate, RPC URL, chain ID, factory, token and agent key',
       });
     }
+    // ADR-0024: agent keys are sealed with it; an ephemeral key would lose them on restart.
+    if (value.CELO_VAULT_ENABLED && !value.ENCRYPTION_KEY_BASE64) {
+      context.addIssue({
+        code: 'custom',
+        path: ['ENCRYPTION_KEY_BASE64'],
+        message: 'Celo vault requires ENCRYPTION_KEY_BASE64 to seal agent keys',
+      });
+    }
     if (
       value.NODE_ENV === 'production' &&
       value.CELO_RPC_URL &&

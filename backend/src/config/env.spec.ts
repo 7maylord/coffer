@@ -65,6 +65,21 @@ describe('environment safety', () => {
     ).toThrow();
   });
 
+  // Agent keys are sealed with this key; an ephemeral one would lose every agent on restart.
+  it('refuses the Celo vault without a persistent key encryption key', () => {
+    expect(() =>
+      parseEnvironment({
+        LIVE_TRANSFERS_ENABLED: 'true',
+        CELO_VAULT_ENABLED: 'true',
+        CELO_RPC_URL: 'https://forno.celo-sepolia.celo-testnet.org',
+        CELO_CHAIN_ID: '11142220',
+        CELO_VAULT_FACTORY: `0x${'f'.repeat(40)}`,
+        CELO_USDC_ADDRESS: `0x${'7'.repeat(40)}`,
+        VAULT_AGENT_PRIVATE_KEY: `0x${'1'.repeat(64)}`,
+      }),
+    ).toThrow('ENCRYPTION_KEY_BASE64');
+  });
+
   it('allows payroll payout only with the live Celo vault config on Celo Sepolia', () => {
     const celo = {
       LIVE_TRANSFERS_ENABLED: 'true',
@@ -74,6 +89,7 @@ describe('environment safety', () => {
       CELO_VAULT_FACTORY: `0x${'f'.repeat(40)}`,
       CELO_USDC_ADDRESS: `0x${'7'.repeat(40)}`,
       VAULT_AGENT_PRIVATE_KEY: `0x${'1'.repeat(64)}`,
+      ENCRYPTION_KEY_BASE64: Buffer.alloc(32, 5).toString('base64'),
       FEATURE_PAYROLL_BATCH_PAYOUT: 'true',
     };
     expect(parseEnvironment(celo)).toMatchObject({
