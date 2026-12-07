@@ -169,9 +169,9 @@ async function operationsRoutes(page: Page) {
             },
             inference: {
               status: "VERIFIED",
-              provider: "near-ai-cloud",
-              model: "near-ai/verified-model",
-              attestationStatus: "VERIFIED_PROVIDER_TEE",
+              provider: "deepseek",
+              model: "deepseek-flash",
+              attestationStatus: "NOT_REQUESTED",
               inputDigest: digest,
               responseDigest: "b".repeat(64),
               errorCode: null,
@@ -230,8 +230,8 @@ async function operationsRoutes(page: Page) {
               [
                 "INFERENCE",
                 "COMPLETE",
-                "Private inference verification",
-                "VERIFIED_PROVIDER_TEE",
+                "Model output validation",
+                "NOT_REQUESTED",
               ],
               ["POLICY", "COMPLETE", "Deterministic policy decision", "ALLOW"],
               [
@@ -321,12 +321,8 @@ test("finance reviews exact encrypted payroll evidence and approves its manifest
   await page.route(
     `**/api/coffer/v1/orgs/${orgId}/payroll/batches/${batchId}/analysis`,
     async (route) => {
-      const input = route.request().postDataJSON() as { mode: string };
-      if (input.mode === "private-ai") {
-        await route.fulfill({ status: 503, json: { statusCode: 503 } });
-        return;
-      }
-      expect(input).toEqual({ mode: "deterministic" });
+      // Payroll is analysed only by local rules; no salary goes to a model.
+      expect(route.request().postDataJSON()).toEqual({ mode: "deterministic" });
       await route.fulfill({
         json: {
           id: "analysis-1",
@@ -362,10 +358,7 @@ test("finance reviews exact encrypted payroll evidence and approves its manifest
   ).toBeVisible();
   await page.getByRole("button", { name: "Run local rules" }).click();
   await expect(page.getByText("NOT_REQUESTED")).toBeVisible();
-  await page.getByRole("button", { name: "Try verified private AI" }).click();
-  await expect(
-    page.getByText("private analysis is unavailable", { exact: false }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /private AI/i })).toHaveCount(0);
   await page.getByRole("button", { name: "Approve exact manifest" }).click();
   expect(page.url()).not.toContain("1000000");
 });

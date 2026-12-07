@@ -448,9 +448,9 @@ const cfoProposalSchema = z
   .strict();
 const cfoWorkspaceSchema = z
   .object({
-    providerMode: z.enum(["mock", "near-ai"]),
-    nearAiEnabled: z.boolean(),
-    attestationVerification: z.enum(["not-requested", "provider-tee"]),
+    providerMode: z.enum(["mock", "deepseek"]),
+    externalCallsEnabled: z.boolean(),
+    attestationVerification: z.literal("not-requested"),
     proposals: z.array(cfoProposalSchema),
   })
   .strict();
@@ -630,7 +630,7 @@ const payslipSchema = z
 const payrollAnalysisSchema = z
   .object({
     id: z.string(),
-    mode: z.enum(["deterministic", "private-ai"]),
+    mode: z.literal("deterministic"),
     findings: z.array(
       z
         .object({
@@ -645,7 +645,7 @@ const payrollAnalysisSchema = z
         })
         .strict(),
     ),
-    attestationStatus: z.enum(["NOT_REQUESTED", "VERIFIED_PROVIDER_TEE"]),
+    attestationStatus: z.literal("NOT_REQUESTED"),
     confidentiality: z.string(),
   })
   .strict();
@@ -1442,15 +1442,11 @@ export const cofferApi = {
       { method: "POST", body: JSON.stringify(input) },
       true,
     ),
-  analyzePayroll: (
-    organizationId: string,
-    batchId: string,
-    mode: "deterministic" | "private-ai",
-  ) =>
+  analyzePayroll: (organizationId: string, batchId: string) =>
     request(
       `/v1/orgs/${encodeURIComponent(organizationId)}/payroll/batches/${encodeURIComponent(batchId)}/analysis`,
       payrollAnalysisSchema,
-      { method: "POST", body: JSON.stringify({ mode }) },
+      { method: "POST", body: JSON.stringify({ mode: "deterministic" }) },
       true,
     ),
   approvePayroll: (

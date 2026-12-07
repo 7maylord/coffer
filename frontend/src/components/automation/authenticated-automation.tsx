@@ -226,7 +226,7 @@ export function AuthenticatedCfo() {
           <span>Provider mode</span>
           <strong>{workspace?.providerMode ?? "—"}</strong>
           <small>
-            {workspace?.nearAiEnabled
+            {workspace?.externalCallsEnabled
               ? "External calls enabled"
               : "External calls disabled"}
           </small>
@@ -237,9 +237,9 @@ export function AuthenticatedCfo() {
           <small>Exact integer bounds and selected invoice evidence</small>
         </div>
         <div className="custody-truth">
-          <span>NEAR AI attestation</span>
-          <strong>Not implemented</strong>
-          <small>UNVERIFIED never means private or trusted</small>
+          <span>Model output</span>
+          <strong>Not attested</strong>
+          <small>A proposal only; it is never private or payment authority</small>
         </div>
       </section>
 

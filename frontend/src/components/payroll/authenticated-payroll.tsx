@@ -288,14 +288,14 @@ function FinancePayroll() {
     );
   };
 
-  const analyze = async (mode: "deterministic" | "private-ai") => {
+  const analyze = async () => {
     if (!organizationId || !selected) return;
     setBusy(true);
     setError("");
     setAnalysis(null);
     try {
       setAnalysis(
-        await cofferApi.analyzePayroll(organizationId, selected.id, mode),
+        await cofferApi.analyzePayroll(organizationId, selected.id),
       );
     } catch (cause) {
       setError(message(cause));
@@ -548,16 +548,9 @@ function FinancePayroll() {
                 <button
                   className="button"
                   disabled={busy}
-                  onClick={() => void analyze("deterministic")}
+                  onClick={() => void analyze()}
                 >
                   Run local rules
-                </button>
-                <button
-                  className="button"
-                  disabled={busy}
-                  onClick={() => void analyze("private-ai")}
-                >
-                  Try verified private AI
                 </button>
                 <button
                   className="button dark"

@@ -901,7 +901,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Run deterministic or strictly verified payroll analysis */
+    /** Run deterministic payroll analysis */
     post: operations["Payroll.analyze"];
     delete?: never;
     options?: never;
@@ -3492,10 +3492,10 @@ export interface operations {
         content: {
           "application/json": {
             /** @enum {string} */
-            providerMode: "mock" | "near-ai";
-            nearAiEnabled: boolean;
+            providerMode: "mock" | "deepseek";
+            externalCallsEnabled: boolean;
             /** @enum {string} */
-            attestationVerification: "not-requested" | "provider-tee";
+            attestationVerification: "not-requested";
             proposals: {
               /** Format: uuid */
               id: string;
@@ -4443,7 +4443,7 @@ export interface operations {
       content: {
         "application/json": {
           /** @enum {string} */
-          mode: "deterministic" | "private-ai";
+          mode: "deterministic";
         };
       };
     };
@@ -4456,7 +4456,7 @@ export interface operations {
           "application/json": {
             id: string;
             /** @enum {string} */
-            mode: "deterministic" | "private-ai";
+            mode: "deterministic";
             findings: {
               /** Format: uuid */
               lineId: string;
@@ -4470,7 +4470,7 @@ export interface operations {
               explanation: string;
             }[];
             /** @enum {string} */
-            attestationStatus: "NOT_REQUESTED" | "VERIFIED_PROVIDER_TEE";
+            attestationStatus: "NOT_REQUESTED";
             confidentiality: string;
           };
         };

@@ -1090,8 +1090,8 @@ function Cfo() {
                 </div>
               ))}
               <p className="fine-print">
-                A fixed-rule illustration, not financial advice or verified
-                private inference. No provider has received this data.
+                A fixed-rule illustration, not financial advice or model
+                output. No provider has received this data.
               </p>
               <button className="button dark" disabled={sent} onClick={send}>
                 {sent ? "Sent for review" : "Send to human review"}
@@ -1455,8 +1455,8 @@ function Payroll() {
       </section>
       <div className="quiet-note">
         <Icon name="shield" size={16} />
-        Private AI verification unavailable. No inference or payout has been
-        requested.
+        Payroll checks are deterministic. No salary data is sent to any model,
+        and no payout has been requested.
       </div>
       {selected && (
         <Modal title="A little clarity." close={() => setSelected(null)}>
@@ -1496,8 +1496,8 @@ function Payroll() {
               <strong>Gross equals net</strong>
             </div>
             <div>
-              <span>Private AI</span>
-              <strong>Unavailable</strong>
+              <span>Payroll AI</span>
+              <strong>Not used</strong>
             </div>
             <div>
               <span>Backend import</span>
