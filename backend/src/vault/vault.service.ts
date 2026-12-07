@@ -14,6 +14,7 @@ import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
 import { canonicalJson } from '../policy/policy-engine.js';
 import { commitment } from '../policy/proposal-digest.js';
 import { AssetRegistry } from '../treasury/asset-registry.js';
+import { AGENT_SIGNER, type AgentSigner } from './agent-keys.js';
 import { VAULT_CHAIN, type Address, type VaultChain } from './vault-chain.js';
 import {
   VAULT_STORE,
@@ -118,6 +119,9 @@ export class VaultService {
     @Optional()
     @Inject(VAULT_CHAIN)
     private readonly chain: VaultChain | null = null,
+    @Optional()
+    @Inject(AGENT_SIGNER)
+    private readonly signer: AgentSigner | null = null,
   ) {}
 
   /** What the owner's browser needs to create and bind a vault. */
@@ -137,8 +141,37 @@ export class VaultService {
       chainId: this.environment.CELO_CHAIN_ID ?? null,
       factoryAddress: this.environment.CELO_VAULT_FACTORY ?? null,
       tokenAddress: this.environment.CELO_USDC_ADDRESS ?? null,
-      agentAddress: this.chain?.agentAddress() ?? null,
+      ...(await this.agent(organizationId, binding?.vaultAddress)),
       liveEnabled: this.environment.CELO_VAULT_ENABLED,
+    };
+  }
+
+  /** The business's own agent, and whether its bound vault still names another (ADR-0024). */
+  private async agent(organizationId: string, vault: Address | undefined) {
+    // No key encryption key: no agents can exist (the vault cannot be enabled without one).
+    if (!this.chain || !this.signer || !this.environment.ENCRYPTION_KEY_BASE64)
+      return {
+        agentAddress: null,
+        onChainAgent: null,
+        agentRotationNeeded: false,
+      };
+    const agentAddress = (
+      await this.signer.accountFor(organizationId)
+    ).address.toLowerCase() as Address;
+    const onChainAgent = vault
+      ? await this.chain
+          .vaultState(vault)
+          .then((state) => state.agent)
+          .catch(() => null)
+      : null;
+    return {
+      agentAddress,
+      onChainAgent,
+      // Paused (zero) is the owner's choice; the existing resume button already targets agentAddress.
+      agentRotationNeeded:
+        onChainAgent !== null &&
+        onChainAgent !== agentAddress &&
+        BigInt(onChainAgent) !== 0n,
     };
   }
 

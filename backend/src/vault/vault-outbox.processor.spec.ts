@@ -1,4 +1,5 @@
 // oxlint-disable typescript/unbound-method -- Vitest store methods are mock functions.
+import { privateKeyToAccount } from 'viem/accounts';
 import { describe, expect, it, vi } from 'vitest';
 import { parseEnvironment } from '../config/env.js';
 import { DeterministicPolicyEngine } from '../policy/policy-engine.js';
@@ -17,6 +18,8 @@ import type {
   VaultReceipt,
   VaultState,
 } from './vault-chain.js';
+import type { AgentNonces } from './agent-nonce.js';
+import type { AgentSigner } from './agent-keys.js';
 import { VaultOutboxProcessor } from './vault-outbox.processor.js';
 import type { VaultService } from './vault.service.js';
 import { invoiceKeyFor } from './vault.service.js';
@@ -34,6 +37,9 @@ const CHAIN_ID = 11142220;
 const TOKEN = `0x${'c'.repeat(40)}` as Address;
 const VAULT = `0x${'d'.repeat(40)}` as Address;
 const AGENT = `0x${'e'.repeat(40)}` as Address;
+const LEGACY_KEY = `0x${'9'.repeat(64)}` as const;
+// The address of LEGACY_KEY, the shared slice-1 agent still named by unrotated vaults.
+const LEGACY = privateKeyToAccount(LEGACY_KEY).address.toLowerCase() as Address;
 const SUPPLIER = `0x${'a'.repeat(40)}` as Address;
 const ASSET = `eip155:${CHAIN_ID}:erc20:${TOKEN}`;
 const DOC = 'f'.repeat(64);
@@ -52,7 +58,7 @@ const environment = parseEnvironment({
   CELO_VAULT_FACTORY: `0x${'f'.repeat(40)}`,
   CELO_USDC_ADDRESS: TOKEN,
   ENCRYPTION_KEY_BASE64: Buffer.alloc(32, 3).toString('base64'),
-  VAULT_AGENT_PRIVATE_KEY: `0x${'9'.repeat(64)}`,
+  VAULT_AGENT_PRIVATE_KEY: LEGACY_KEY,
 });
 
 const assets = new AssetRegistry();
@@ -220,7 +226,7 @@ function setup(
     setCashSyncedBlock: vi.fn(async () => undefined),
   } as unknown as VaultStore;
   const chain = {
-    agentAddress: () => AGENT,
+    pendingNonce: vi.fn(async () => 7),
     invoice: vi.fn(async () => ({
       amount: 75_000_000n,
       docHash: INVOICE_DOC,
@@ -298,6 +304,20 @@ function setup(
     options.enabled === false
       ? { ...environment, CELO_VAULT_ENABLED: false }
       : environment;
+  // The business's own agent; its key never leaves the signer.
+  const signer = {
+    accountFor: vi.fn(async () => ({ address: AGENT.toUpperCase() })),
+  } as unknown as AgentSigner;
+  const nonces = {
+    withNonce: vi.fn(
+      async (
+        _chainId: number,
+        _address: string,
+        pending: () => Promise<number>,
+        sign: (nonce: number) => Promise<unknown>,
+      ) => sign(await pending()),
+    ),
+  } as unknown as AgentNonces;
   const processor = new VaultOutboxProcessor(
     env,
     store,
@@ -306,8 +326,10 @@ function setup(
     policies,
     engine,
     vaults,
+    signer,
+    nonces,
   );
-  return { processor, store, chain, ledger, calls };
+  return { processor, store, chain, ledger, calls, nonces };
 }
 
 describe('VaultOutboxProcessor.advance', () => {
@@ -387,6 +409,48 @@ describe('VaultOutboxProcessor.advance', () => {
       bill: { status: 'BOOKED' },
       onChain: { status: 'BOOKED' },
       vault: { agent: `0x${'0'.repeat(40)}` },
+    });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(chain.sign).not.toHaveBeenCalled();
+  });
+
+  it("signs with the business's own agent and the allocated nonce when the vault names it", async () => {
+    const { processor, chain, nonces } = setup({});
+    await processor.advance(ORG, 'bill-1', now);
+    expect(nonces.withNonce).toHaveBeenCalledWith(
+      CHAIN_ID,
+      AGENT,
+      expect.any(Function),
+      expect.any(Function),
+    );
+    expect(chain.sign).toHaveBeenCalledWith(
+      VAULT,
+      expect.objectContaining({ fn: 'book' }),
+      expect.objectContaining({ address: AGENT.toUpperCase() }),
+      7,
+    );
+  });
+
+  // Unrotated vaults keep working until the owner switches them (ADR-0024).
+  it('signs with the shared key for a vault that still names it', async () => {
+    const { processor, chain } = setup({ vault: { agent: LEGACY } });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(chain.sign).toHaveBeenCalledWith(
+      VAULT,
+      expect.objectContaining({ fn: 'book' }),
+      expect.objectContaining({
+        address: privateKeyToAccount(LEGACY_KEY).address,
+      }),
+      7,
+    );
+  });
+
+  // Another business's agent, or any key we don't hold, is as good as paused.
+  it('sends nothing when the vault names an agent we do not hold', async () => {
+    const { processor, chain } = setup({
+      bill: { status: 'BOOKED' },
+      onChain: { status: 'BOOKED' },
+      vault: { agent: `0x${'b'.repeat(40)}` },
     });
     await processor.advance(ORG, 'bill-1', now);
     expect(chain.sign).not.toHaveBeenCalled();

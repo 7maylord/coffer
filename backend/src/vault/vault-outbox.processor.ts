@@ -6,11 +6,15 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import type { Hex } from 'viem';
+import { privateKeyToAccount, type LocalAccount } from 'viem/accounts';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
 import { DeterministicPolicyEngine } from '../policy/policy-engine.js';
 import { PolicyService } from '../policy/policy.service.js';
 import { commitment } from '../policy/proposal-digest.js';
 import { LedgerService } from '../treasury/ledger.service.js';
+import { AGENT_SIGNER, type AgentSigner } from './agent-keys.js';
+import { AgentNonces } from './agent-nonce.js';
 import { routeBill } from './bill-routing.js';
 import {
   VAULT_CHAIN,
@@ -49,6 +53,8 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
   private stopping = false;
   private loop?: Promise<void>;
   private lastSweep = 0;
+  /** The slice-1 shared key; signs only for vaults not yet switched to their business agent. */
+  private readonly legacyAgent: LocalAccount | null;
 
   constructor(
     @Inject(APP_ENVIRONMENT) private readonly environment: AppEnvironment,
@@ -59,7 +65,13 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
     @Inject(DeterministicPolicyEngine)
     private readonly engine: DeterministicPolicyEngine,
     @Inject(VaultService) private readonly vaults: VaultService,
+    @Inject(AGENT_SIGNER) private readonly signer: AgentSigner,
+    @Inject(AgentNonces)
+    private readonly nonces: Pick<AgentNonces, 'withNonce'>,
   ) {
+    this.legacyAgent = environment.VAULT_AGENT_PRIVATE_KEY
+      ? privateKeyToAccount(environment.VAULT_AGENT_PRIVATE_KEY as Hex)
+      : null;
     this.prisma = new PrismaClient({
       datasourceUrl: environment.DATABASE_URL,
       log: [],
@@ -339,21 +351,18 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
     now: Date,
   ): Promise<Next> {
     const state = await this.chain.vaultState(row.vaultAddress);
+    const account = await this.agentFor(row.organizationId, state.agent);
     // The owner paused or rotated the agent; it can't book or cancel. Wait for them.
-    if (state.agent !== this.chain.agentAddress()) return later(5 * 60_000);
-    const { hash, raw } = await this.chain.sign(row.vaultAddress, call);
-    await this.store.recordInvoicePending({
-      organizationId: row.organizationId,
-      id: row.id,
-      action: call.fn === 'cancelInvoice' ? 'CANCEL_INVOICE' : 'BOOK_INVOICE',
-      txHash: hash,
-      sentAt: now,
-    });
-    try {
-      await this.chain.broadcast(raw);
-    } catch {
-      // Unknown whether the node took it; the receipt lookup decides.
-    }
+    if (!account) return later(5 * 60_000);
+    await this.signRecordBroadcast(account, row.vaultAddress, call, (txHash) =>
+      this.store.recordInvoicePending({
+        organizationId: row.organizationId,
+        id: row.id,
+        action: call.fn === 'cancelInvoice' ? 'CANCEL_INVOICE' : 'BOOK_INVOICE',
+        txHash,
+        sentAt: now,
+      }),
+    );
     return later(5_000);
   }
 
@@ -413,7 +422,7 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
   ): Promise<Next> {
     const { organizationId, id: billId } = bill;
     const state = await this.chain.vaultState(binding.vaultAddress);
-    if (state.agent !== this.chain.agentAddress()) {
+    if (!(await this.agentFor(organizationId, state.agent))) {
       // The owner paused or rotated the agent: we can't even propose. Wait for them.
       await this.store.settle({
         organizationId,
@@ -504,25 +513,72 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
     call: VaultCall,
     now: Date,
   ): Promise<Next> {
-    const { hash, raw } = await this.chain.sign(binding.vaultAddress, call);
-    await this.store.recordPending({
-      organizationId: bill.organizationId,
-      billId: bill.id,
-      action:
-        call.fn === 'book'
-          ? 'BOOK'
-          : call.fn === 'autopay'
-            ? 'AUTOPAY'
-            : 'PROPOSE',
-      txHash: hash,
-      sentAt: now,
-    });
-    try {
-      await this.chain.broadcast(raw);
-    } catch {
-      // Unknown whether the node took it; the receipt lookup decides.
-    }
+    const state = await this.chain.vaultState(binding.vaultAddress);
+    const account = await this.agentFor(bill.organizationId, state.agent);
+    if (!account) return later(5 * 60_000);
+    await this.signRecordBroadcast(
+      account,
+      binding.vaultAddress,
+      call,
+      (txHash) =>
+        this.store.recordPending({
+          organizationId: bill.organizationId,
+          billId: bill.id,
+          action:
+            call.fn === 'book'
+              ? 'BOOK'
+              : call.fn === 'autopay'
+                ? 'AUTOPAY'
+                : 'PROPOSE',
+          txHash,
+          sentAt: now,
+        }),
+    );
     return later(5_000);
+  }
+
+  /** The key for the vault's on-chain agent: the business's own, else the legacy shared one, else none (paused). */
+  private async agentFor(
+    organizationId: string,
+    onChainAgent: Address,
+  ): Promise<LocalAccount | null> {
+    const own = await this.signer.accountFor(organizationId);
+    if (own.address.toLowerCase() === onChainAgent) return own;
+    if (this.legacyAgent?.address.toLowerCase() === onChainAgent)
+      return this.legacyAgent;
+    return null;
+  }
+
+  /**
+   * Under the agent's nonce lock: sign, record the hash, then broadcast. A crash after recording
+   * leaves a hash we can look up, never a blind resend (ADR-0024).
+   */
+  private signRecordBroadcast(
+    account: LocalAccount,
+    vault: Address,
+    call: VaultCall,
+    record: (txHash: Hex) => Promise<void>,
+  ): Promise<void> {
+    const address = account.address.toLowerCase() as Address;
+    return this.nonces.withNonce(
+      this.environment.CELO_CHAIN_ID!,
+      address,
+      () => this.chain.pendingNonce(address),
+      async (nonce) => {
+        const { hash, raw } = await this.chain.sign(
+          vault,
+          call,
+          account,
+          nonce,
+        );
+        await record(hash);
+        try {
+          await this.chain.broadcast(raw);
+        } catch {
+          // Unknown whether the node took it; the receipt lookup decides.
+        }
+      },
+    );
   }
 
   /** Ledger only from a finalized payment event that matches the bill exactly. */

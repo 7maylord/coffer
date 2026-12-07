@@ -12,7 +12,7 @@ import {
   type TransactionSerializable,
   type WalletClient,
 } from 'viem';
-import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
+import type { LocalAccount } from 'viem/accounts';
 
 export type Address = `0x${string}`;
 
@@ -126,7 +126,8 @@ export interface VaultReceipt {
 
 export interface VaultChain {
   chainId(): Promise<number>;
-  agentAddress(): Address;
+  /** The address's next nonce including pooled transactions. */
+  pendingNonce(address: Address): Promise<number>;
   isVault(factory: Address, vault: Address): Promise<boolean>;
   vaultState(vault: Address): Promise<VaultState>;
   payeeAllowed(vault: Address, payee: Address): Promise<boolean>;
@@ -147,7 +148,12 @@ export interface VaultChain {
   latestBlock(): Promise<bigint>;
   finalizedBlock(): Promise<bigint>;
   /** Sign without sending, so the hash is stored before anything reaches the network. */
-  sign(vault: Address, call: VaultCall): Promise<{ hash: Hex; raw: Hex }>;
+  sign(
+    vault: Address,
+    call: VaultCall,
+    account: LocalAccount,
+    nonce: number,
+  ): Promise<{ hash: Hex; raw: Hex }>;
   broadcast(raw: Hex): Promise<void>;
   receipt(vault: Address, hash: Hex): Promise<VaultReceipt | null>;
   paymentEvent(
@@ -193,27 +199,20 @@ export const VAULT_CHAIN = Symbol('VAULT_CHAIN');
 export class ViemVaultChain implements VaultChain {
   private readonly client: PublicClient;
   private readonly wallet: WalletClient;
-  private readonly account: PrivateKeyAccount;
 
-  constructor(config: {
-    rpcUrl: string;
-    chainId: number;
-    agentPrivateKey: Hex;
-  }) {
+  constructor(config: { rpcUrl: string; chainId: number }) {
     const chain = defineChain({
       id: config.chainId,
       name: `eip155:${config.chainId}`,
       nativeCurrency: { name: 'CELO', symbol: 'CELO', decimals: 18 },
       rpcUrls: { default: { http: [config.rpcUrl] } },
     });
-    this.account = privateKeyToAccount(config.agentPrivateKey);
     this.client = createPublicClient({
       chain,
       transport: http(config.rpcUrl, { timeout: 15_000 }),
     });
     this.wallet = createWalletClient({
       chain,
-      account: this.account,
       transport: http(config.rpcUrl, { timeout: 15_000 }),
     });
   }
@@ -222,8 +221,8 @@ export class ViemVaultChain implements VaultChain {
     return this.client.getChainId();
   }
 
-  agentAddress() {
-    return this.account.address.toLowerCase() as Address;
+  pendingNonce(address: Address) {
+    return this.client.getTransactionCount({ address, blockTag: 'pending' });
   }
 
   isVault(factory: Address, vault: Address) {
@@ -360,16 +359,21 @@ export class ViemVaultChain implements VaultChain {
     return (await this.client.getBlock({ blockTag: 'finalized' })).number;
   }
 
-  async sign(vault: Address, call: VaultCall) {
-    const data = encodeCall(call);
-    // ponytail: nonce from the node's pending count; one processor instance only. Add a nonce manager to scale out.
+  /** The nonce comes from AgentNonces, never from the node, so several processors can sign (ADR-0024). */
+  async sign(
+    vault: Address,
+    call: VaultCall,
+    account: LocalAccount,
+    nonce: number,
+  ) {
     const request = await this.wallet.prepareTransactionRequest({
-      account: this.account,
+      account,
       chain: this.wallet.chain,
       to: vault,
-      data,
+      data: encodeCall(call),
+      nonce,
     });
-    const raw = await this.account.signTransaction(
+    const raw = await account.signTransaction(
       request as TransactionSerializable,
     );
     return { hash: keccak256(raw), raw };

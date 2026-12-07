@@ -22,6 +22,8 @@ import { commitment } from '../src/policy/proposal-digest.js';
 import { AssetRegistry } from '../src/treasury/asset-registry.js';
 import { LedgerService } from '../src/treasury/ledger.service.js';
 import { PrismaLedgerStore } from '../src/treasury/prisma-ledger.store.js';
+import { LocalKeystoreSigner } from '../src/vault/agent-keys.js';
+import { AgentNonces } from '../src/vault/agent-nonce.js';
 import { PrismaVaultStore } from '../src/vault/prisma-vault.store.js';
 import {
   ViemVaultChain,
@@ -98,6 +100,8 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
   let service: VaultService;
   let realChain: ViemVaultChain;
   let processor: VaultOutboxProcessor;
+  let signer: LocalKeystoreSigner;
+  let nonces: AgentNonces;
   let makeProcessor: (chainOverride: VaultChain) => VaultOutboxProcessor;
 
   async function deploy(abi: Abi, bytecode: Hex, args: unknown[] = []) {
@@ -261,12 +265,10 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
     store = new PrismaVaultStore(environment);
     ledgerStore = new PrismaLedgerStore(environment);
     const ledger = new LedgerService(ledgerStore, assets);
-    realChain = new ViemVaultChain({
-      rpcUrl: RPC,
-      chainId: CHAIN_ID,
-      agentPrivateKey: agentKey,
-    });
-    service = new VaultService(store, assets, environment, realChain);
+    realChain = new ViemVaultChain({ rpcUrl: RPC, chainId: CHAIN_ID });
+    signer = new LocalKeystoreSigner(environment);
+    nonces = new AgentNonces(environment);
+    service = new VaultService(store, assets, environment, realChain, signer);
     makeProcessor = (c) =>
       new VaultOutboxProcessor(
         environment,
@@ -276,6 +278,8 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
         policies,
         engine,
         service,
+        signer,
+        nonces,
       );
     processor = makeProcessor(realChain);
   }, 120_000);
@@ -283,6 +287,8 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
   afterAll(async () => {
     anvil?.kill();
     await store?.onModuleDestroy();
+    await signer?.onModuleDestroy();
+    await nonces?.onModuleDestroy();
     await ledgerStore?.onModuleDestroy?.();
     await prisma.$disconnect();
   });
@@ -585,4 +591,40 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
       ).rejects.toThrow();
     }, 90_000);
   });
+  // ADR-0024: once the owner points the vault at this business's own agent, that key signs and the
+  // shared slice-1 key can no longer act for this vault.
+  it("autopays with the business's own agent after the owner switches the vault to it", async () => {
+    const before = await service.overview(organizationId);
+    expect(before.agentRotationNeeded).toBe(true);
+    const businessAgent = before.agentAddress!;
+    expect(businessAgent).not.toBe(lower(agent.address));
+
+    await ownerWallet.sendTransaction({
+      to: businessAgent,
+      value: 10n ** 18n,
+    });
+    await write('setAgent', vault, vaultArtifact.abi, [businessAgent]);
+    expect((await service.overview(organizationId)).agentRotationNeeded).toBe(
+      false,
+    );
+
+    const { bill } = await service.createBill(
+      organizationId,
+      userId,
+      `rotated-${suffix}`,
+      {
+        vendorRef: 'beta',
+        address: lower(account(4).address),
+        amountAtomic: '10000000',
+        documentSha256: doc('invoice-rotated'),
+        dueAt: null,
+      },
+    );
+    const paid = await drive(bill.id, ['PAID']);
+    expect(paid.paidBy).toBe('AUTOPAID');
+    const sent = await publicClient.getTransaction({
+      hash: paid.paidTxHash as Hex,
+    });
+    expect(lower(sent.from)).toBe(businessAgent);
+  }, 60_000);
 });

@@ -4,7 +4,7 @@ import type { Hex } from 'viem';
 import {
   generatePrivateKey,
   privateKeyToAccount,
-  type PrivateKeyAccount,
+  type LocalAccount,
 } from 'viem/accounts';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
 import { decodeKey, open, seal } from '../payroll/payroll-crypto.js';
@@ -12,7 +12,7 @@ import type { Address } from './vault-chain.js';
 
 /** Signs for one business's vault agent. A KMS-backed signer can replace the local store (ADR-0024). */
 export interface AgentSigner {
-  accountFor(organizationId: string): Promise<PrivateKeyAccount>;
+  accountFor(organizationId: string): Promise<LocalAccount>;
 }
 
 export const AGENT_SIGNER = Symbol('AGENT_SIGNER');

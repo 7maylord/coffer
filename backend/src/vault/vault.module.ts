@@ -5,6 +5,8 @@ import { InvoiceModule } from '../invoices/invoice.module.js';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
 import { PolicyModule } from '../policy/policy.module.js';
 import { TreasuryModule } from '../treasury/treasury.module.js';
+import { AGENT_SIGNER, LocalKeystoreSigner } from './agent-keys.js';
+import { AgentNonces } from './agent-nonce.js';
 import { PrismaVaultStore } from './prisma-vault.store.js';
 import { VAULT_CHAIN, ViemVaultChain } from './vault-chain.js';
 import { VaultOutboxProcessor } from './vault-outbox.processor.js';
@@ -32,14 +34,16 @@ import { VAULT_STORE } from './vault.types.js';
       provide: VAULT_CHAIN,
       inject: [APP_ENVIRONMENT],
       useFactory: (env: AppEnvironment) =>
-        env.CELO_RPC_URL && env.CELO_CHAIN_ID && env.VAULT_AGENT_PRIVATE_KEY
+        env.CELO_RPC_URL && env.CELO_CHAIN_ID
           ? new ViemVaultChain({
               rpcUrl: env.CELO_RPC_URL,
               chainId: env.CELO_CHAIN_ID,
-              agentPrivateKey: env.VAULT_AGENT_PRIVATE_KEY as `0x${string}`,
             })
           : null,
     },
+    LocalKeystoreSigner,
+    { provide: AGENT_SIGNER, useExisting: LocalKeystoreSigner },
+    AgentNonces,
     VaultService,
     VaultOutboxProcessor,
   ],

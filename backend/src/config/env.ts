@@ -106,14 +106,13 @@ const envSchema = z
         !value.CELO_RPC_URL ||
         !value.CELO_CHAIN_ID ||
         !value.CELO_VAULT_FACTORY ||
-        !value.CELO_USDC_ADDRESS ||
-        !value.VAULT_AGENT_PRIVATE_KEY)
+        !value.CELO_USDC_ADDRESS)
     ) {
       context.addIssue({
         code: 'custom',
         path: ['CELO_VAULT_ENABLED'],
         message:
-          'Celo vault requires the global live gate, RPC URL, chain ID, factory, token and agent key',
+          'Celo vault requires the global live gate, RPC URL, chain ID, factory and token',
       });
     }
     // ADR-0024: agent keys are sealed with it; an ephemeral key would lose them on restart.

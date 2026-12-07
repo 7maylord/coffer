@@ -7,6 +7,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { parseEnvironment } from '../config/env.js';
 import { AssetRegistry } from '../treasury/asset-registry.js';
+import type { AgentSigner } from './agent-keys.js';
 import type { Address, VaultChain } from './vault-chain.js';
 import {
   bindingMessage,
@@ -22,6 +23,11 @@ const TOKEN = `0x${'c'.repeat(40)}` as Address;
 const FACTORY = `0x${'f'.repeat(40)}` as Address;
 const VAULT = `0x${'d'.repeat(40)}` as Address;
 const OWNER = `0x${'b'.repeat(40)}` as Address;
+const BUSINESS_AGENT = `0x${'a1'.repeat(20)}` as Address;
+const BUSINESS_AGENT_CHECKSUM = BUSINESS_AGENT.toUpperCase().replace(
+  '0X',
+  '0x',
+);
 const SIGNATURE = `0x${'5'.repeat(130)}` as const;
 
 const environment = parseEnvironment({
@@ -29,7 +35,7 @@ const environment = parseEnvironment({
   CELO_CHAIN_ID: String(CHAIN_ID),
   CELO_VAULT_FACTORY: FACTORY,
   CELO_USDC_ADDRESS: TOKEN,
-  VAULT_AGENT_PRIVATE_KEY: `0x${'9'.repeat(64)}`,
+  ENCRYPTION_KEY_BASE64: Buffer.alloc(32, 3).toString('base64'),
 });
 
 function setup(
@@ -38,17 +44,17 @@ function setup(
     isVault?: boolean;
     signatureValid?: boolean;
     token?: Address;
+    agent?: Address;
   } = {},
 ) {
   const chain = {
     chainId: vi.fn(async () => CHAIN_ID),
-    agentAddress: () => `0x${'e'.repeat(40)}`,
     isVault: vi.fn(async () => options.isVault ?? true),
     vaultState: vi.fn(async () => ({
       owner: OWNER,
       token: options.token ?? TOKEN,
       orgCommitment: options.orgCommitment ?? organizationCommitmentHex(ORG),
-      agent: `0x${'e'.repeat(40)}`,
+      agent: options.agent ?? `0x${'e'.repeat(40)}`,
       perBillCap: 1n,
       weekCap: 1n,
       spent: 0n,
@@ -71,6 +77,9 @@ function setup(
     new AssetRegistry(),
     environment,
     chain,
+    {
+      accountFor: vi.fn(async () => ({ address: BUSINESS_AGENT_CHECKSUM })),
+    } as unknown as AgentSigner,
   );
   return { service, chain, store };
 }
@@ -217,6 +226,36 @@ describe('VaultService responses', () => {
     });
   });
 
+  // The owner points the vault at this address; it must be this business's own agent (ADR-0024).
+  it("names the business's own agent and asks to switch a vault still on another agent", async () => {
+    const { service, store } = setup();
+    vi.mocked(store.binding).mockResolvedValueOnce(boundVault());
+    expect(await service.overview(ORG)).toMatchObject({
+      agentAddress: BUSINESS_AGENT,
+      onChainAgent: `0x${'e'.repeat(40)}`,
+      agentRotationNeeded: true,
+    });
+  });
+
+  it('asks nothing once the vault names the business agent, or while it is paused', async () => {
+    for (const agent of [BUSINESS_AGENT, `0x${'0'.repeat(40)}` as Address]) {
+      const { service, store } = setup({ agent });
+      vi.mocked(store.binding).mockResolvedValueOnce(boundVault());
+      expect(await service.overview(ORG)).toMatchObject({
+        agentRotationNeeded: false,
+      });
+    }
+  });
+
+  it('reads no on-chain agent before a vault is bound', async () => {
+    const { service } = setup();
+    expect(await service.overview(ORG)).toMatchObject({
+      agentAddress: BUSINESS_AGENT,
+      onChainAgent: null,
+      agentRotationNeeded: false,
+    });
+  });
+
   it('returns a JSON-safe binding from bind', async () => {
     const { service } = setup();
     const binding = await service.bind(ORG, 'user-1', {
@@ -255,3 +294,18 @@ describe('VaultService.createBill', () => {
     expect(store.createBill).not.toHaveBeenCalled();
   });
 });
+
+function boundVault() {
+  return {
+    organizationId: ORG,
+    chainId: CHAIN_ID,
+    factoryAddress: FACTORY,
+    vaultAddress: VAULT,
+    ownerAddress: OWNER,
+    assetId: `eip155:${CHAIN_ID}:erc20:${TOKEN}`,
+    organizationCommitment: organizationCommitmentHex(ORG),
+    fromBlock: 1234n,
+    cashSyncedBlock: null,
+    verifiedAt: new Date(0),
+  };
+}
