@@ -62,7 +62,7 @@ mainnet with `PayVault` and `InvoiceBook`. Coffer derives its vault from them.
 
 - Slice 1 uses one server agent key from env on testnet only. Ceiling: a
   leaked key can pay owner-approved payees for booked bills up to each vault's
-  weekly cap. Per-organization keys in a KMS are required before mainnet.
+  weekly cap. Per-organization keys in a KMS are required before mainnet. (Per-organization keys and a nonce allocator: ADR-0024.)
 - No protocol fee is charged.
 - An autopay-eligible payee must be allowed in two places: on-chain
   (`setPayee`) and in the active Coffer policy's recipient commitments. This is
