@@ -5072,7 +5072,7 @@
                   "additionalProperties": false,
                   "required": [
                     "providerMode",
-                    "nearAiEnabled",
+                    "externalCallsEnabled",
                     "attestationVerification",
                     "proposals"
                   ],
@@ -5081,17 +5081,16 @@
                       "type": "string",
                       "enum": [
                         "mock",
-                        "near-ai"
+                        "deepseek"
                       ]
                     },
-                    "nearAiEnabled": {
+                    "externalCallsEnabled": {
                       "type": "boolean"
                     },
                     "attestationVerification": {
                       "type": "string",
                       "enum": [
-                        "not-requested",
-                        "provider-tee"
+                        "not-requested"
                       ]
                     },
                     "proposals": {
@@ -7814,8 +7813,7 @@
                   "mode": {
                     "type": "string",
                     "enum": [
-                      "deterministic",
-                      "private-ai"
+                      "deterministic"
                     ]
                   }
                 }
@@ -7844,8 +7842,7 @@
                     "mode": {
                       "type": "string",
                       "enum": [
-                        "deterministic",
-                        "private-ai"
+                        "deterministic"
                       ]
                     },
                     "findings": {
@@ -7888,8 +7885,7 @@
                     "attestationStatus": {
                       "type": "string",
                       "enum": [
-                        "NOT_REQUESTED",
-                        "VERIFIED_PROVIDER_TEE"
+                        "NOT_REQUESTED"
                       ]
                     },
                     "confidentiality": {
@@ -7906,7 +7902,7 @@
             "coffer_session": []
           }
         ],
-        "summary": "Run deterministic or strictly verified payroll analysis",
+        "summary": "Run deterministic payroll analysis",
         "tags": [
           "payroll"
         ]

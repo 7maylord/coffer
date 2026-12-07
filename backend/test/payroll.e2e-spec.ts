@@ -223,7 +223,7 @@ describe('J-05 private payroll API (e2e)', () => {
       .set('Cookie', ownerCookie)
       .set('X-CSRF-Token', ownerCsrf)
       .send({ mode: 'private-ai' })
-      .expect(503);
+      .expect(400);
 
     await request(app.getHttpServer())
       .post(`/v1/orgs/${organizationId}/payroll/batches/${batchId}/analysis`)

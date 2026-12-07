@@ -4,10 +4,6 @@ import { parseEnvironment } from '../src/config/env.js';
 import { PayrollEnvelopeEncryption } from '../src/payroll/payroll-crypto.js';
 import { PayrollService } from '../src/payroll/payroll.service.js';
 import { PrismaPayrollStore } from '../src/payroll/prisma-payroll.store.js';
-import type {
-  PayrollAttestationVerifier,
-  PrivatePayrollAnalyzer,
-} from '../src/payroll/payroll.types.js';
 import { AssetRegistry } from '../src/treasury/asset-registry.js';
 import type { TransferReceipt, VaultChain } from '../src/vault/vault-chain.js';
 import type { VaultService } from '../src/vault/vault.service.js';
@@ -23,18 +19,8 @@ describeDatabase('private payroll persistence invariants', () => {
     ENCRYPTION_KEY_VERSION: 'integration-key-v1',
   });
   const store = new PrismaPayrollStore(environment);
-  const unavailable: PrivatePayrollAnalyzer = {
-    provider: 'fixture',
-    model: 'fixture',
-    analyze: vi.fn().mockRejectedValue(new Error('unavailable')),
-  };
-  const verifier: PayrollAttestationVerifier = {
-    verify: vi.fn().mockReturnValue(false),
-  };
   const service = new PayrollService(
     store,
-    unavailable,
-    verifier,
     new PayrollEnvelopeEncryption(environment),
     new AssetRegistry(),
     environment,
@@ -234,8 +220,6 @@ describeDatabase('private payroll persistence invariants', () => {
     };
     const payoutService = new PayrollService(
       store,
-      unavailable,
-      verifier,
       new PayrollEnvelopeEncryption(payoutEnvironment),
       assets,
       payoutEnvironment,

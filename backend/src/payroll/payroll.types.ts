@@ -1,8 +1,4 @@
 export const PAYROLL_STORE = Symbol('PAYROLL_STORE');
-export const PRIVATE_PAYROLL_ANALYZER = Symbol('PRIVATE_PAYROLL_ANALYZER');
-export const PAYROLL_ATTESTATION_VERIFIER = Symbol(
-  'PAYROLL_ATTESTATION_VERIFIER',
-);
 
 export const payrollErrorCodes = [
   'PAYROLL_INVALID_IMPORT',
@@ -16,10 +12,6 @@ export const payrollErrorCodes = [
   'PAYROLL_PAYOUT_CONFLICT',
   'PAYROLL_PAYOUT_NOT_FOUND',
   'PAYROLL_ENCRYPTION_UNAVAILABLE',
-  'PRIVATE_AI_DISABLED',
-  'PRIVATE_AI_UNAVAILABLE',
-  'PRIVATE_AI_UNVERIFIED',
-  'PRIVATE_AI_RESPONSE_INVALID',
 ] as const;
 
 export type PayrollErrorCode = (typeof payrollErrorCodes)[number];
@@ -141,37 +133,6 @@ export type PayrollAnalysisInput = {
   lines: Array<{ lineId: string; grossAmountAtomic: string }>;
 };
 
-export type PrivateAnalysisEvidence = {
-  verificationMethod: 'nearai-inference-sdk-v0.3';
-  signatureKind: 'provider_tee';
-  signingAlgo: 'ed25519';
-  signingAddress: string;
-  modelVerifiedAt: string;
-  modelAttestationCount: number;
-  deploymentDigests: string[];
-};
-
-export type PrivateAnalysisResult = {
-  provider: string;
-  model: string;
-  providerRequestId?: string;
-  requestStartedAt: Date;
-  requestBody: Buffer;
-  responseBody: Buffer;
-  output: unknown;
-  evidence?: PrivateAnalysisEvidence;
-};
-
-export interface PrivatePayrollAnalyzer {
-  readonly provider: string;
-  readonly model: string;
-  analyze(input: PayrollAnalysisInput): Promise<PrivateAnalysisResult>;
-}
-
-export interface PayrollAttestationVerifier {
-  verify(result: PrivateAnalysisResult): boolean;
-}
-
 export interface PayrollStore {
   batches(organizationId: string): Promise<StoredPayrollBatch[]>;
   createBatch(input: {
@@ -250,7 +211,7 @@ export interface PayrollStore {
     organizationId: string;
     batchId: string;
     actorUserId: string;
-    mode: 'deterministic' | 'private-ai';
+    mode: 'deterministic';
     provider: string;
     model: string;
     inputDigest: string;

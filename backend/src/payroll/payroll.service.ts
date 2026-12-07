@@ -17,16 +17,12 @@ import { verifyPayrollTransfer } from './payroll-transfer.js';
 import { parseSyntheticPayrollCsv } from './payroll-csv.js';
 import { PayrollEnvelopeEncryption } from './payroll-crypto.js';
 import {
-  PAYROLL_ATTESTATION_VERIFIER,
   PAYROLL_STORE,
-  PRIVATE_PAYROLL_ANALYZER,
   PayrollError,
   type PayrollAnalysisInput,
-  type PayrollAttestationVerifier,
   type PayrollFinding,
   type PayrollProfile,
   type PayrollStore,
-  type PrivatePayrollAnalyzer,
   type StoredPayrollBatch,
   type StoredPayrollLine,
   type StoredPayrollPayoutRun,
@@ -52,36 +48,11 @@ const transactionHashSchema = z
 const transferAbi = parseAbi([
   'function transfer(address to, uint256 amount) returns (bool)',
 ]);
-const privateOutputSchema = z
-  .object({
-    findings: z
-      .array(
-        z
-          .object({
-            lineId: z.string().uuid(),
-            code: z.enum([
-              'ABOVE_2X_MEDIAN',
-              'DUPLICATE_AMOUNT',
-              'REVIEW_RECOMMENDED',
-            ]),
-            severity: z.enum(['LOW', 'MEDIUM', 'HIGH']),
-            explanation: z.string().trim().min(1).max(500),
-          })
-          .strict(),
-      )
-      .max(500),
-    summary: z.string().trim().min(1).max(500),
-  })
-  .strict();
 
 @Injectable()
 export class PayrollService {
   constructor(
     @Inject(PAYROLL_STORE) private readonly store: PayrollStore,
-    @Inject(PRIVATE_PAYROLL_ANALYZER)
-    private readonly privateAnalyzer: PrivatePayrollAnalyzer,
-    @Inject(PAYROLL_ATTESTATION_VERIFIER)
-    private readonly attestationVerifier: PayrollAttestationVerifier,
     @Inject(PayrollEnvelopeEncryption)
     private readonly encryption: PayrollEnvelopeEncryption,
     @Inject(AssetRegistry) private readonly assets: AssetRegistry,
@@ -557,7 +528,7 @@ export class PayrollService {
     organizationId: string,
     batchId: string,
     actorUserId: string,
-    mode: 'deterministic' | 'private-ai',
+    mode: 'deterministic',
   ) {
     const batch = await this.requireBatch(organizationId, batchId);
     const lines = this.decryptLines(batch);
@@ -570,127 +541,26 @@ export class PayrollService {
       })),
     };
     const inputDigest = digest(analysisInput);
-    if (mode === 'deterministic') {
-      const findings = deterministicFindings(analysisInput);
-      const run = await this.store.recordAnalysis({
-        organizationId,
-        batchId,
-        actorUserId,
-        mode,
-        provider: 'coffer-local-rules',
-        model: 'payroll-anomaly-v1',
-        inputDigest,
-        attestationStatus: 'NOT_REQUESTED',
-        status: 'VALIDATED',
-        findings,
-      });
-      return {
-        id: run.id,
-        mode,
-        findings,
-        attestationStatus: 'NOT_REQUESTED',
-        confidentiality:
-          'Deterministic local analysis; no private AI or TEE claim',
-      };
-    }
-    if (!this.environment.FEATURE_PRIVATE_AI) {
-      throw new PayrollError(
-        'PRIVATE_AI_DISABLED',
-        'Verified private AI is disabled',
-      );
-    }
-    let result: Awaited<ReturnType<PrivatePayrollAnalyzer['analyze']>>;
-    try {
-      result = await this.privateAnalyzer.analyze(analysisInput);
-    } catch {
-      await this.store.recordAnalysis({
-        organizationId,
-        batchId,
-        actorUserId,
-        mode,
-        provider: this.privateAnalyzer.provider,
-        model: this.privateAnalyzer.model,
-        inputDigest,
-        attestationStatus: 'UNAVAILABLE',
-        status: 'FAILED',
-        errorCode: 'PROVIDER_UNAVAILABLE',
-      });
-      throw new PayrollError(
-        'PRIVATE_AI_UNAVAILABLE',
-        'Verified private analysis is unavailable',
-      );
-    }
-    const responseDigest = hashBuffer(result.responseBody);
-    if (!this.attestationVerifier.verify(result)) {
-      await this.store.recordAnalysis({
-        organizationId,
-        batchId,
-        actorUserId,
-        mode,
-        provider: result.provider,
-        model: result.model,
-        inputDigest,
-        responseDigest,
-        providerRequestId: result.providerRequestId,
-        attestationStatus: 'UNVERIFIED',
-        status: 'INVALID',
-        errorCode: 'ATTESTATION_INVALID',
-      });
-      throw new PayrollError(
-        'PRIVATE_AI_UNVERIFIED',
-        'Private AI response did not pass strict attestation verification',
-      );
-    }
-    const parsed = privateOutputSchema.safeParse(result.output);
-    const lineIds = new Set(analysisInput.lines.map(({ lineId }) => lineId));
-    if (
-      !parsed.success ||
-      new Set(
-        parsed.success ? parsed.data.findings.map(({ lineId }) => lineId) : [],
-      ).size !== (parsed.success ? parsed.data.findings.length : 0) ||
-      (parsed.success &&
-        parsed.data.findings.some(({ lineId }) => !lineIds.has(lineId)))
-    ) {
-      await this.store.recordAnalysis({
-        organizationId,
-        batchId,
-        actorUserId,
-        mode,
-        provider: result.provider,
-        model: result.model,
-        inputDigest,
-        responseDigest,
-        providerRequestId: result.providerRequestId,
-        attestationStatus: 'VERIFIED_PROVIDER_TEE',
-        status: 'INVALID',
-        errorCode: 'RESPONSE_SCHEMA_INVALID',
-      });
-      throw new PayrollError(
-        'PRIVATE_AI_RESPONSE_INVALID',
-        'Private AI response failed the strict finding schema',
-      );
-    }
+    const findings = deterministicFindings(analysisInput);
     const run = await this.store.recordAnalysis({
       organizationId,
       batchId,
       actorUserId,
       mode,
-      provider: result.provider,
-      model: result.model,
+      provider: 'coffer-local-rules',
+      model: 'payroll-anomaly-v1',
       inputDigest,
-      responseDigest,
-      providerRequestId: result.providerRequestId,
-      attestationStatus: 'VERIFIED_PROVIDER_TEE',
+      attestationStatus: 'NOT_REQUESTED',
       status: 'VALIDATED',
-      findings: parsed.data.findings,
+      findings,
     });
     return {
       id: run.id,
       mode,
-      findings: parsed.data.findings,
-      attestationStatus: 'VERIFIED_PROVIDER_TEE',
+      findings,
+      attestationStatus: 'NOT_REQUESTED',
       confidentiality:
-        'Provider-TEE response signature matched one preflight-verified model report',
+        'Deterministic local analysis; no private AI or TEE claim',
     };
   }
 
@@ -969,10 +839,6 @@ function digest(value: unknown): string {
   return createHash('sha256')
     .update(JSON.stringify(sortValue(value)))
     .digest('hex');
-}
-
-function hashBuffer(value: Buffer): string {
-  return createHash('sha256').update(value).digest('hex');
 }
 
 function sortValue(value: unknown): unknown {

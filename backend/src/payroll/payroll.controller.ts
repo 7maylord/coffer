@@ -54,9 +54,7 @@ const approvalSchema = z
     expectedVersion: z.number().int().min(1),
   })
   .strict();
-const analysisSchema = z
-  .object({ mode: z.enum(['deterministic', 'private-ai']) })
-  .strict();
+const analysisSchema = z.object({ mode: z.literal('deterministic') }).strict();
 const payoutPreparationSchema = z
   .object({
     signerAddress: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
@@ -102,7 +100,7 @@ const analysisOpenApi: SchemaObject = {
   additionalProperties: false,
   required: ['mode'],
   properties: {
-    mode: { type: 'string', enum: ['deterministic', 'private-ai'] },
+    mode: { type: 'string', enum: ['deterministic'] },
   },
 };
 const payoutPreparationOpenApi: SchemaObject = {
@@ -303,7 +301,7 @@ const analysisResponseOpenApi: SchemaObject = {
   required: ['id', 'mode', 'findings', 'attestationStatus', 'confidentiality'],
   properties: {
     id: { type: 'string' },
-    mode: { type: 'string', enum: ['deterministic', 'private-ai'] },
+    mode: { type: 'string', enum: ['deterministic'] },
     findings: {
       type: 'array',
       items: {
@@ -320,10 +318,7 @@ const analysisResponseOpenApi: SchemaObject = {
         },
       },
     },
-    attestationStatus: {
-      type: 'string',
-      enum: ['NOT_REQUESTED', 'VERIFIED_PROVIDER_TEE'],
-    },
+    attestationStatus: { type: 'string', enum: ['NOT_REQUESTED'] },
     confidentiality: { type: 'string' },
   },
 };
@@ -438,7 +433,7 @@ export class PayrollController {
   @ApiHeader({ name: 'X-CSRF-Token', required: true })
   @ApiBody({ schema: analysisOpenApi })
   @ApiOperation({
-    summary: 'Run deterministic or strictly verified payroll analysis',
+    summary: 'Run deterministic payroll analysis',
   })
   @ApiResponse({ status: 201, schema: analysisResponseOpenApi })
   analyze(
@@ -527,8 +522,6 @@ export class PayrollController {
         if (error.code === 'PAYROLL_ACCESS_DENIED')
           throw new ForbiddenException();
         if (
-          error.code === 'PRIVATE_AI_DISABLED' ||
-          error.code === 'PRIVATE_AI_UNAVAILABLE' ||
           error.code === 'PAYROLL_ENCRYPTION_UNAVAILABLE' ||
           error.code === 'PAYROLL_PAYOUT_DISABLED'
         ) {

@@ -7,9 +7,7 @@ import type { VaultService } from '../vault/vault.service.js';
 import { PayrollEnvelopeEncryption } from './payroll-crypto.js';
 import { PayrollService } from './payroll.service.js';
 import type {
-  PayrollAttestationVerifier,
   PayrollStore,
-  PrivatePayrollAnalyzer,
   StoredPayrollBatch,
   StoredPayrollPayoutRun,
 } from './payroll.types.js';
@@ -228,9 +226,6 @@ function createStore() {
 
 function fixture(
   options: {
-    privateEnabled?: boolean;
-    analyzer?: PrivatePayrollAnalyzer;
-    verifier?: PayrollAttestationVerifier;
     payoutEnabled?: boolean;
     persistentEncryption?: boolean;
   } = {},
@@ -239,14 +234,6 @@ function fixture(
     ENCRYPTION_KEY_BASE64:
       options.persistentEncryption === false ? undefined : encryptionKey,
     ENCRYPTION_KEY_VERSION: 'test-key-v1',
-    ...(options.privateEnabled
-      ? {
-          FEATURE_PRIVATE_AI: 'true',
-          PRIVATE_AI_PROVIDER: 'near-ai',
-          NEAR_AI_API_KEY: 'test-api-key',
-          NEAR_AI_ALLOWED_DEPLOYMENT_DIGESTS: 'a'.repeat(64),
-        }
-      : {}),
     ...(options.payoutEnabled
       ? {
           LIVE_TRANSFERS_ENABLED: 'true',
@@ -261,16 +248,6 @@ function fixture(
       : {}),
   });
   const store = createStore();
-  const analyzer =
-    options.analyzer ??
-    ({
-      provider: 'fixture-ai',
-      model: 'fixture/model',
-      analyze: vi.fn().mockRejectedValue(new Error('unavailable')),
-    } satisfies PrivatePayrollAnalyzer);
-  const verifier = options.verifier ?? {
-    verify: vi.fn().mockReturnValue(false),
-  };
   const assets = new AssetRegistry();
   const vaults = {
     ensureAsset: vi.fn(async () =>
@@ -291,15 +268,13 @@ function fixture(
   };
   const service = new PayrollService(
     store,
-    analyzer,
-    verifier,
     new PayrollEnvelopeEncryption(environment),
     assets,
     environment,
     vaults as unknown as VaultService,
     chain as unknown as VaultChain,
   );
-  return { service, store, analyzer, verifier, vaults, chain, receipts };
+  return { service, store, vaults, chain, receipts };
 }
 
 async function imported(
@@ -441,86 +416,6 @@ describe('PayrollService', () => {
     ).resolves.toMatchObject({
       attestationStatus: 'NOT_REQUESTED',
       findings: [expect.objectContaining({ lineId: lineTwo })],
-    });
-  });
-
-  it('T-PRV-08 blocks strict private analysis when disabled or unverified', async () => {
-    const disabled = fixture();
-    await imported(disabled);
-    await expect(
-      disabled.service.analyze(
-        organizationId,
-        batchId,
-        actorUserId,
-        'private-ai',
-      ),
-    ).rejects.toMatchObject({ code: 'PRIVATE_AI_DISABLED' });
-
-    const analyzer: PrivatePayrollAnalyzer = {
-      provider: 'near-ai-cloud',
-      model: 'fixture/model',
-      analyze: vi.fn().mockResolvedValue({
-        provider: 'near-ai-cloud',
-        model: 'fixture/model',
-        requestStartedAt: new Date(),
-        requestBody: Buffer.from('{}'),
-        responseBody: Buffer.from('{}'),
-        output: { findings: [], summary: 'fixture' },
-      }),
-    };
-    const unverified = fixture({ privateEnabled: true, analyzer });
-    await imported(unverified);
-    await expect(
-      unverified.service.analyze(
-        organizationId,
-        batchId,
-        actorUserId,
-        'private-ai',
-      ),
-    ).rejects.toMatchObject({ code: 'PRIVATE_AI_UNVERIFIED' });
-    expect(unverified.store.recordAnalysis).toHaveBeenCalledWith(
-      expect.objectContaining({
-        attestationStatus: 'UNVERIFIED',
-        errorCode: 'ATTESTATION_INVALID',
-      }),
-    );
-  });
-
-  it('accepts only schema-bounded findings after strict verification', async () => {
-    const analyzer: PrivatePayrollAnalyzer = {
-      provider: 'near-ai-cloud',
-      model: 'fixture/model',
-      analyze: vi.fn().mockResolvedValue({
-        provider: 'near-ai-cloud',
-        model: 'fixture/model',
-        providerRequestId: 'request-1',
-        requestStartedAt: new Date(),
-        requestBody: Buffer.from('{}'),
-        responseBody: Buffer.from('{}'),
-        output: {
-          findings: [
-            {
-              lineId: lineOne,
-              code: 'REVIEW_RECOMMENDED',
-              severity: 'MEDIUM',
-              explanation: 'Review synthetic fixture',
-            },
-          ],
-          summary: 'fixture',
-        },
-      }),
-    };
-    const test = fixture({
-      privateEnabled: true,
-      analyzer,
-      verifier: { verify: vi.fn().mockReturnValue(true) },
-    });
-    await imported(test);
-    await expect(
-      test.service.analyze(organizationId, batchId, actorUserId, 'private-ai'),
-    ).resolves.toMatchObject({
-      attestationStatus: 'VERIFIED_PROVIDER_TEE',
-      findings: [expect.objectContaining({ lineId: lineOne })],
     });
   });
 

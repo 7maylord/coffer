@@ -153,12 +153,23 @@ describe('PayrollController', () => {
     expect(payroll.batch).not.toHaveBeenCalled();
   });
 
+  it('refuses AI payroll analysis so no salary reaches a model', async () => {
+    const payroll = service();
+    const controller = new PayrollController(
+      payroll as unknown as PayrollService,
+    );
+    await expect(
+      controller.analyze(principal(), organizationId, entityId, {
+        mode: 'private-ai',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(payroll.analyze).not.toHaveBeenCalled();
+  });
+
   it.each<[PayrollErrorCode, new (...args: never[]) => Error]>([
     ['PAYROLL_NOT_FOUND', NotFoundException],
     ['PAYROLL_PAYOUT_NOT_FOUND', NotFoundException],
     ['PAYROLL_ACCESS_DENIED', ForbiddenException],
-    ['PRIVATE_AI_DISABLED', ServiceUnavailableException],
-    ['PRIVATE_AI_UNAVAILABLE', ServiceUnavailableException],
     ['PAYROLL_ENCRYPTION_UNAVAILABLE', ServiceUnavailableException],
     ['PAYROLL_PAYOUT_DISABLED', ServiceUnavailableException],
     ['PAYROLL_DUPLICATE', ConflictException],
@@ -167,8 +178,6 @@ describe('PayrollController', () => {
     ['PAYROLL_PAYOUT_NOT_READY', ConflictException],
     ['PAYROLL_PAYOUT_CONFLICT', ConflictException],
     ['PAYROLL_INVALID_IMPORT', BadRequestException],
-    ['PRIVATE_AI_UNVERIFIED', BadRequestException],
-    ['PRIVATE_AI_RESPONSE_INVALID', BadRequestException],
   ])('maps %s to the expected HTTP error', async (code, Expected) => {
     const payroll = service();
     payroll.batch.mockRejectedValueOnce(new PayrollError(code, 'fixture'));
