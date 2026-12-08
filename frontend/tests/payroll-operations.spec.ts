@@ -31,7 +31,12 @@ async function authenticated(page: Page, role: string) {
         userId,
         expiresAt: "2099-11-02T12:00:00.000Z",
         email: null,
-        wallets: [{ network: "eip155", accountId: "0x00000000000000000000000000000000000000a1" }],
+        wallets: [
+          {
+            network: "eip155",
+            accountId: "0x00000000000000000000000000000000000000a1",
+          },
+        ],
         memberships: [{ organizationId: orgId, role }],
       },
     }),
@@ -358,7 +363,9 @@ test("finance reviews exact encrypted payroll evidence and approves its manifest
   ).toBeVisible();
   await page.getByRole("button", { name: "Run local rules" }).click();
   await expect(page.getByText("NOT_REQUESTED")).toBeVisible();
-  await expect(page.getByRole("button", { name: /private AI/i })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /private AI/i })).toHaveCount(
+    0,
+  );
   await page.getByRole("button", { name: "Approve exact manifest" }).click();
   expect(page.url()).not.toContain("1000000");
 });
@@ -376,7 +383,12 @@ test("finance builds a strict synthetic payroll batch one employee at a time", a
           userId,
           displayName: "Synthetic Person",
           role: "EMPLOYEE",
-          wallets: [{ network: "eip155", accountId: "0x00000000000000000000000000000000000000e1" }],
+          wallets: [
+            {
+              network: "eip155",
+              accountId: "0x00000000000000000000000000000000000000e1",
+            },
+          ],
         },
       ],
     }),
@@ -458,7 +470,9 @@ test("employee payroll uses only the self-scoped payslip collection", async ({
   await expect(
     page.getByRole("heading", { name: "Your pay, your view." }),
   ).toBeVisible();
-  await expect(page.getByText("0x00000000000000000000000000000000000000e1")).toBeVisible();
+  await expect(
+    page.getByText("0x00000000000000000000000000000000000000e1"),
+  ).toBeVisible();
   expect(organizationPayrollCalled).toBe(false);
 });
 

@@ -46,7 +46,10 @@ async function authenticated(page: Page, role: string) {
 function overview(
   bound: boolean,
   configured = true,
-  agent: { rotationNeeded?: boolean; balanceWei?: string | null } = {},
+  agent: {
+    rotationNeeded?: boolean;
+    gas?: { symbol: string; decimals: number; balanceAtomic: string } | null;
+  } = {},
 ) {
   return {
     binding: bound
@@ -73,8 +76,10 @@ function overview(
     factoryAddress: configured ? `0x${"f".repeat(40)}` : null,
     tokenAddress: configured ? token : null,
     agentAddress: `0x${"9".repeat(40)}`,
-    agentBalanceWei:
-      agent.balanceWei === undefined ? "200000000000000000" : agent.balanceWei,
+    agentGas:
+      agent.gas === undefined
+        ? { symbol: "CELO", decimals: 18, balanceAtomic: "200000000000000000" }
+        : agent.gas,
     onChainAgent: bound
       ? agent.rotationNeeded
         ? `0x${"8".repeat(40)}`
@@ -133,7 +138,7 @@ async function vault(
     bound?: boolean;
     configured?: boolean;
     rotationNeeded?: boolean;
-    balanceWei?: string | null;
+    gas?: { symbol: string; decimals: number; balanceAtomic: string } | null;
   } = {},
 ) {
   await page.route(`**/api/coffer/v1/orgs/${orgId}/vault`, (route) =>
@@ -141,7 +146,7 @@ async function vault(
       status: 200,
       json: overview(options.bound ?? true, options.configured ?? true, {
         rotationNeeded: options.rotationNeeded,
-        balanceWei: options.balanceWei,
+        gas: options.gas,
       }),
     }),
   );
@@ -174,7 +179,10 @@ test("the owner is asked to switch a vault to the business agent and sees its ga
   page,
 }) => {
   await authenticated(page, "OWNER");
-  await vault(page, { rotationNeeded: true, balanceWei: "50000000000000000" });
+  await vault(page, {
+    rotationNeeded: true,
+    gas: { symbol: "CELO", decimals: 18, balanceAtomic: "50000000000000000" },
+  });
   await page.goto("/bills");
   await expect(
     page.getByRole("button", { name: "Switch to your business agent" }),
@@ -183,6 +191,16 @@ test("the owner is asked to switch a vault to the business agent and sees its ga
     0,
   );
   await expect(page.getByText("Agent gas: 0.05 CELO")).toBeVisible();
+});
+
+// ADR-0025: agents paying gas in USDC show their USDC, at USDC's 6 decimals.
+test("an agent that pays gas in USDC shows its USDC gas", async ({ page }) => {
+  await authenticated(page, "OWNER");
+  await vault(page, {
+    gas: { symbol: "USDC", decimals: 6, balanceAtomic: "420000" },
+  });
+  await page.goto("/bills");
+  await expect(page.getByText("Agent gas: 0.42 USDC")).toBeVisible();
 });
 
 test("a vault on the business agent offers no switch", async ({ page }) => {

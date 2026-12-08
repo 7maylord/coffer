@@ -21,7 +21,12 @@ async function authenticated(page: Page, role = "OWNER") {
         userId,
         expiresAt: "2099-11-02T12:00:00.000Z",
         email: null,
-        wallets: [{ network: "eip155", accountId: "0x00000000000000000000000000000000000000a1" }],
+        wallets: [
+          {
+            network: "eip155",
+            accountId: "0x00000000000000000000000000000000000000a1",
+          },
+        ],
         memberships: [{ organizationId: orgId, role }],
       },
     }),
@@ -200,7 +205,10 @@ function approval(id: string, account: string) {
 function proposal(
   status: "PENDING" | "APPROVED" = "PENDING",
   approvals = [
-    approval("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "0x00000000000000000000000000000000000000a2"),
+    approval(
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "0x00000000000000000000000000000000000000a2",
+    ),
   ],
 ) {
   return {
@@ -408,7 +416,10 @@ test("enabled agent commerce binds the offer, reaches quorum and records only mo
         walletAddress: "0x00000000000000000000000000000000000000a1",
       });
       const approvals = [
-        approval("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "0x00000000000000000000000000000000000000a2"),
+        approval(
+          "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          "0x00000000000000000000000000000000000000a2",
+        ),
         approval(userId, "0x00000000000000000000000000000000000000a1"),
       ];
       purchases = [
@@ -431,7 +442,10 @@ test("enabled agent commerce binds the offer, reaches quorum and records only mo
         completedAt: "2026-11-01T12:00:00.000Z",
         version: 3,
         financialProposal: proposal("APPROVED", [
-          approval("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "0x00000000000000000000000000000000000000a2"),
+          approval(
+            "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "0x00000000000000000000000000000000000000a2",
+          ),
           approval(userId, "0x00000000000000000000000000000000000000a1"),
         ]),
       });
@@ -448,7 +462,11 @@ test("enabled agent commerce binds the offer, reaches quorum and records only mo
     .getByRole("button", { name: "Send exact offer to policy" })
     .click();
   await expect(page.getByText("1 / 2", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Approve as 0x00000000000000000000000000000000000000a1" }).click();
+  await page
+    .getByRole("button", {
+      name: "Approve as 0x00000000000000000000000000000000000000a1",
+    })
+    .click();
   await expect(page.getByText("2 / 2", { exact: true })).toBeVisible();
   await page
     .getByRole("button", { name: "Complete controlled mock purchase" })

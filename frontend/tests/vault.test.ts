@@ -86,8 +86,16 @@ test("signs a payroll payout only if it is the approved transfer", () => {
   const assetId = `eip155:11142220:erc20:${token}`;
   const line = { payoutAccount: employee, netAmountAtomic: "1000000" };
   const transfer = (to: Address, amount: bigint) =>
-    encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amount] });
-  const tx = { chainId: 11142220, to: token, data: transfer(employee, 1000000n) };
+    encodeFunctionData({
+      abi: erc20Abi,
+      functionName: "transfer",
+      args: [to, amount],
+    });
+  const tx = {
+    chainId: 11142220,
+    to: token,
+    data: transfer(employee, 1000000n),
+  };
   assert.doesNotThrow(() => assertPayrollTransfer(tx, assetId, line));
   // A compromised API must not get the wallet to sign anything else.
   for (const bad of [
@@ -95,7 +103,14 @@ test("signs a payroll payout only if it is the approved transfer", () => {
     { ...tx, to: `0x${"8".repeat(40)}` },
     { ...tx, data: transfer(OWNER, 1000000n) },
     { ...tx, data: transfer(employee, 1000001n) },
-    { ...tx, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [employee, 1000000n] }) },
+    {
+      ...tx,
+      data: encodeFunctionData({
+        abi: erc20Abi,
+        functionName: "approve",
+        args: [employee, 1000000n],
+      }),
+    },
   ]) {
     assert.throws(() => assertPayrollTransfer(bad, assetId, line));
   }

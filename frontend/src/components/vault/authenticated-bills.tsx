@@ -440,8 +440,8 @@ function VaultPanel({
       {overview.agentAddress && (
         <p className="muted">
           Agent <code>{overview.agentAddress}</code>
-          {overview.agentBalanceWei !== null &&
-            ` · Agent gas: ${formatAtomic(overview.agentBalanceWei, 18)} CELO`}
+          {overview.agentGas &&
+            ` · Agent gas: ${formatAtomic(overview.agentGas.balanceAtomic, overview.agentGas.decimals)} ${overview.agentGas.symbol}`}
         </p>
       )}
       {canManage && (

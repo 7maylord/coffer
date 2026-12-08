@@ -926,10 +926,14 @@ const vaultOverviewSchema = z
     factoryAddress: evmAddressSchema.nullable(),
     tokenAddress: evmAddressSchema.nullable(),
     agentAddress: evmAddressSchema.nullable(),
-    // ADR-0024: the agent's CELO for gas, in wei as a decimal string.
-    agentBalanceWei: z
-      .string()
-      .regex(/^(0|[1-9][0-9]{0,77})$/)
+    // ADR-0024/0025: the agent's gas, in the currency it pays fees in.
+    agentGas: z
+      .object({
+        symbol: z.enum(["CELO", "USDC"]),
+        decimals: z.number().int().min(0).max(36),
+        balanceAtomic: z.string().regex(/^(0|[1-9][0-9]{0,77})$/),
+      })
+      .strict()
       .nullable(),
     onChainAgent: evmAddressSchema.nullable(),
     agentRotationNeeded: z.boolean(),

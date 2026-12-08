@@ -263,7 +263,7 @@ test("with a bound vault, staff bill in USDC and the vault is the only possible 
         factoryAddress: `0x${"f".repeat(40)}`,
         tokenAddress: usdcToken,
         agentAddress: `0x${"9".repeat(40)}`,
-        agentBalanceWei: null,
+        agentGas: null,
         onChainAgent: null,
         agentRotationNeeded: false,
         liveEnabled: true,

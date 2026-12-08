@@ -47,10 +47,9 @@ test("skip navigation moves keyboard focus to the main content", async ({
   await expect(page.locator("#workspace-content")).toBeFocused();
 });
 
-test("demo routes reflow without horizontal overflow at 320px", async (
-  { page },
-  testInfo,
-) => {
+test("demo routes reflow without horizontal overflow at 320px", async ({
+  page,
+}, testInfo) => {
   test.skip(testInfo.project.name !== "mobile");
   await page.setViewportSize({ width: 320, height: 568 });
   for (const route of routes) {

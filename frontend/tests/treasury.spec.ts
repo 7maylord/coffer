@@ -17,7 +17,12 @@ async function authenticated(page: Page, role = "OWNER") {
         userId,
         expiresAt: "2099-11-02T12:00:00.000Z",
         email: null,
-        wallets: [{ network: "eip155", accountId: "0x00000000000000000000000000000000000000a1" }],
+        wallets: [
+          {
+            network: "eip155",
+            accountId: "0x00000000000000000000000000000000000000a1",
+          },
+        ],
         memberships: [{ organizationId: orgId, role }],
       },
     }),
@@ -169,7 +174,6 @@ test("treasury labels internal balances honestly and sends only split inputs", a
   ]);
 });
 
-
 test("the same verified person cannot satisfy quorum twice", async ({
   page,
 }) => {
@@ -182,7 +186,11 @@ test("the same verified person cannot satisfy quorum twice", async ({
 
   await page.goto("/approvals");
   await expect(page.getByText("1 / 2")).toBeVisible();
-  await expect(page.getByText("0x00000000000000000000000000000000000000a1", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("0x00000000000000000000000000000000000000a1", {
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "You approved this revision" }),
   ).toBeDisabled();
@@ -196,7 +204,10 @@ test("editing creates a clean revision and exposes the immutable diff", async ({
     status: "APPROVED",
     approvals: [
       approval(userId, "0x00000000000000000000000000000000000000a1"),
-      approval("88888888-8888-4888-8888-888888888888", "0x00000000000000000000000000000000000000a2"),
+      approval(
+        "88888888-8888-4888-8888-888888888888",
+        "0x00000000000000000000000000000000000000a2",
+      ),
     ],
   });
   const revised = proposal({
@@ -249,8 +260,14 @@ test("final RPC failure remains visible and side-effect free", async ({
   const approved = proposal({
     status: "APPROVED",
     approvals: [
-      approval("88888888-8888-4888-8888-888888888888", "0x00000000000000000000000000000000000000a2"),
-      approval("99999999-9999-4999-8999-999999999999", "0x00000000000000000000000000000000000000a4"),
+      approval(
+        "88888888-8888-4888-8888-888888888888",
+        "0x00000000000000000000000000000000000000a2",
+      ),
+      approval(
+        "99999999-9999-4999-8999-999999999999",
+        "0x00000000000000000000000000000000000000a4",
+      ),
     ],
   });
   await page.route(`**/api/coffer/v1/orgs/${orgId}/treasury`, (route) =>
