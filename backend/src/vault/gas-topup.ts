@@ -43,8 +43,8 @@ export class GasTopUps implements OnModuleDestroy {
     agent: Address,
     now = new Date(),
   ): Promise<GasState> {
-    if ((await this.chain.nativeBalance(agent)) >= this.environment.GAS_MIN_WEI)
-      return 'READY';
+    const gas = this.settings();
+    if ((await this.balance(gas, agent)) >= gas.min) return 'READY';
     if (await this.inFlight(agent, now)) return 'WAIT';
     const funder = this.funder;
     // No funder configured: nobody pays this agent's gas, so wait rather than send a failing tx.
@@ -57,29 +57,27 @@ export class GasTopUps implements OnModuleDestroy {
       () => this.chain.pendingNonce(address),
       async (nonce, stillLocked) => {
         if (await this.inFlight(agent, now)) return 'WAIT';
-        const amount = this.environment.GAS_TOPUP_WEI;
+        const amount = gas.topUp;
         const since = new Date(now.getTime() - DAY_MS);
         const [business, everyone] = await Promise.all([
-          this.sentSince(since, organizationId),
-          this.sentSince(since),
+          this.sentSince(gas.currency, since, organizationId),
+          this.sentSince(gas.currency, since),
         ]);
-        if (
-          business + amount > this.environment.GAS_ORG_DAILY_CAP_WEI ||
-          everyone + amount > this.environment.GAS_DAILY_CAP_WEI
-        )
+        if (business + amount > gas.orgCap || everyone + amount > gas.globalCap)
           return 'CAPPED';
         const { hash, raw } = await this.chain.signTransfer(
           funder,
           agent,
           amount,
           nonce,
-          {},
+          { token: gas.token, feeCurrency: gas.feeCurrency },
         );
         const row = await this.prisma.gasTopUp.create({
           data: {
             organizationId,
             agentAddress: agent,
-            amountWei: new Prisma.Decimal(amount.toString()),
+            currency: gas.currency,
+            amountAtomic: new Prisma.Decimal(amount.toString()),
             txHash: hash,
             sentAt: now,
           },
@@ -127,16 +125,60 @@ export class GasTopUps implements OnModuleDestroy {
     });
   }
 
-  private async sentSince(since: Date, organizationId?: string) {
+  /** What gas is paid in, and the top-up amounts in its atomic units (ADR-0024, ADR-0025). */
+  private settings() {
+    const e = this.environment;
+    return e.AGENT_FEE_CURRENCY === 'USDC'
+      ? {
+          currency: 'USDC' as const,
+          token: e.CELO_USDC_ADDRESS,
+          feeCurrency: e.CELO_USDC_FEE_ADAPTER,
+          min: e.GAS_USDC_MIN_ATOMIC,
+          topUp: e.GAS_USDC_TOPUP_ATOMIC,
+          orgCap: e.GAS_USDC_ORG_DAILY_CAP_ATOMIC,
+          globalCap: e.GAS_USDC_DAILY_CAP_ATOMIC,
+        }
+      : {
+          currency: 'CELO' as const,
+          token: undefined,
+          feeCurrency: undefined,
+          min: e.GAS_MIN_WEI,
+          topUp: e.GAS_TOPUP_WEI,
+          orgCap: e.GAS_ORG_DAILY_CAP_WEI,
+          globalCap: e.GAS_DAILY_CAP_WEI,
+        };
+  }
+
+  private async balance(
+    gas: ReturnType<GasTopUps['settings']>,
+    agent: Address,
+  ) {
+    return gas.token
+      ? this.chain.tokenBalance(
+          gas.token,
+          agent,
+          await this.chain.latestBlock(),
+        )
+      : this.chain.nativeBalance(agent);
+  }
+
+  private async sentSince(
+    currency: 'CELO' | 'USDC',
+    since: Date,
+    organizationId?: string,
+  ) {
     const total = await this.prisma.gasTopUp.aggregate({
-      _sum: { amountWei: true },
+      _sum: { amountAtomic: true },
       where: {
+        currency,
         sentAt: { gte: since },
         status: { not: 'FAILED' },
         ...(organizationId ? { organizationId } : {}),
       },
     });
-    return BigInt((total._sum.amountWei ?? new Prisma.Decimal(0)).toFixed(0));
+    return BigInt(
+      (total._sum.amountAtomic ?? new Prisma.Decimal(0)).toFixed(0),
+    );
   }
 
   async onModuleDestroy() {

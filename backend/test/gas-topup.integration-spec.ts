@@ -6,6 +6,8 @@ import { AgentNonces } from '../src/vault/agent-nonce.js';
 import { GasTopUps } from '../src/vault/gas-topup.js';
 import type { Address, VaultChain } from '../src/vault/vault-chain.js';
 
+const TOKEN = '0x01c5c0122039549ad1493b8220cabedd739bc44e';
+const ADAPTER = '0xbf1441ea57f43f35f713431001f35742c88071c7';
 const FUNDER_KEY = `0x${'4'.repeat(64)}` as const;
 const FUNDER = privateKeyToAccount(FUNDER_KEY).address.toLowerCase();
 const env = (overrides: Record<string, string> = {}) =>
@@ -24,6 +26,8 @@ const env = (overrides: Record<string, string> = {}) =>
 /** A chain where only the funder's transfers matter: balances, pending nonce, receipts. */
 function fakeChain() {
   const balances = new Map<string, bigint>();
+  const usdc = new Map<string, bigint>();
+  const options: Array<{ token?: string; feeCurrency?: string }> = [];
   const receipts = new Map<string, 'success' | 'reverted'>();
   const sent: Array<{
     to: string;
@@ -35,13 +39,18 @@ function fakeChain() {
   let n = 0;
   const chain = {
     nativeBalance: async (address: Address) => balances.get(address) ?? 0n,
+    tokenBalance: async (_token: Address, holder: Address) =>
+      usdc.get(holder) ?? 0n,
+    latestBlock: async () => 1n,
     pendingNonce: async () => pending,
     signTransfer: async (
       account: { address: string },
       to: Address,
       value: bigint,
       nonce: number,
+      opts: { token?: string; feeCurrency?: string },
     ) => {
+      options.push(opts);
       await new Promise((r) => setTimeout(r, 10));
       sent.push({ to, value, nonce, from: account.address.toLowerCase() });
       const hash = `0x${(Date.now() * 1000 + n++).toString(16).padStart(64, '0')}`;
@@ -57,7 +66,7 @@ function fakeChain() {
         : null;
     },
   } as unknown as VaultChain;
-  return { chain, balances, receipts, sent };
+  return { chain, balances, usdc, receipts, sent, options };
 }
 
 describe('GasTopUps (Postgres)', () => {
@@ -116,6 +125,56 @@ describe('GasTopUps (Postgres)', () => {
       where: { organizationId: org },
     });
     expect(row!.status).toBe('FAILED');
+  });
+
+  // ADR-0025: in USDC mode the agent's USDC is its gas; the funder sends USDC and pays its own gas in USDC.
+  it('tops up USDC through the token, paying gas through the adapter', async () => {
+    const usdcMode = {
+      AGENT_FEE_CURRENCY: 'USDC',
+      CELO_USDC_ADDRESS: TOKEN,
+      CELO_USDC_FEE_ADAPTER: ADAPTER,
+      GAS_USDC_DAILY_CAP_ATOMIC: '1' + '0'.repeat(29),
+    };
+    const { gas, org, agent, sent, options, balances, usdc } =
+      await setup(usdcMode);
+    balances.set(agent, 10n ** 18n); // plenty of CELO is irrelevant in USDC mode
+    usdc.set(agent, 99_999n); // just under the 0.10 USDC default minimum
+    expect(await gas.ensure(org, agent)).toBe('WAIT');
+    expect(sent).toEqual([
+      { to: agent, value: 500_000n, nonce: 0, from: FUNDER },
+    ]);
+    expect(options).toEqual([{ token: TOKEN, feeCurrency: ADAPTER }]);
+    const [row] = await prisma.gasTopUp.findMany({
+      where: { organizationId: org },
+    });
+    expect(row).toMatchObject({ currency: 'USDC' });
+    expect(row!.amountAtomic.toFixed()).toBe('500000');
+  });
+
+  // CELO wei and USDC atomic units must never share a cap.
+  it('counts caps per currency', async () => {
+    const { gas, org, agent } = await setup();
+    await gas.ensure(org, agent); // a CELO top-up of 100 wei
+    await prisma.gasTopUp.updateMany({
+      where: { organizationId: org },
+      data: { status: 'CONFIRMED' },
+    });
+    const usdcGas = new GasTopUps(
+      env({
+        AGENT_FEE_CURRENCY: 'USDC',
+        CELO_USDC_ADDRESS: TOKEN,
+        CELO_USDC_FEE_ADAPTER: ADAPTER,
+        GAS_USDC_TOPUP_ATOMIC: '100',
+        GAS_USDC_MIN_ATOMIC: '50',
+        GAS_USDC_ORG_DAILY_CAP_ATOMIC: '150',
+        GAS_USDC_DAILY_CAP_ATOMIC: '1' + '0'.repeat(29),
+      }),
+      fakeChain().chain,
+      nonces,
+    );
+    closers.push(usdcGas);
+    // 100 CELO-wei already sent would cap a shared 150 limit; USDC counts only USDC.
+    expect(await usdcGas.ensure(org, agent)).toBe('WAIT');
   });
 
   it('sends nothing while the agent has enough gas', async () => {

@@ -1170,6 +1170,11 @@ model VaultAgent {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 }
 
+enum GasCurrency {
+  CELO
+  USDC
+}
+
 enum GasTopUpStatus {
   PENDING
   CONFIRMED
@@ -1182,7 +1187,9 @@ model GasTopUp {
   id             String         @id @default(uuid()) @db.Uuid
   organizationId String         @db.Uuid
   agentAddress   String
-  amountWei      Decimal        @db.Decimal(78, 0)
+  currency       GasCurrency    @default(CELO)
+  /// Atomic units of `currency`: wei for CELO, 6-decimal units for USDC.
+  amountAtomic   Decimal        @db.Decimal(78, 0)
   txHash         String         @unique
   status         GasTopUpStatus @default(PENDING)
   sentAt         DateTime

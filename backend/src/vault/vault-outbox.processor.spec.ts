@@ -38,6 +38,7 @@ const CHAIN_ID = 11142220;
 const TOKEN = `0x${'c'.repeat(40)}` as Address;
 const VAULT = `0x${'d'.repeat(40)}` as Address;
 const AGENT = `0x${'e'.repeat(40)}` as Address;
+const FEE_ADAPTER = `0x${'6'.repeat(40)}` as Address;
 const LEGACY_KEY = `0x${'9'.repeat(64)}` as const;
 // The address of LEGACY_KEY, the shared slice-1 agent still named by unrotated vaults.
 const LEGACY = privateKeyToAccount(LEGACY_KEY).address.toLowerCase() as Address;
@@ -114,6 +115,7 @@ function setup(
     enabled?: boolean;
     gas?: 'READY' | 'WAIT' | 'CAPPED';
     lockLost?: boolean;
+    usdcGas?: boolean;
     cashSyncedBlock?: bigint | null;
     transfers?: TokenTransfer[];
     balance?: bigint;
@@ -307,7 +309,13 @@ function setup(
   const env =
     options.enabled === false
       ? { ...environment, CELO_VAULT_ENABLED: false }
-      : environment;
+      : options.usdcGas
+        ? {
+            ...environment,
+            AGENT_FEE_CURRENCY: 'USDC' as const,
+            CELO_USDC_FEE_ADAPTER: FEE_ADAPTER,
+          }
+        : environment;
   // The business's own agent; its key never leaves the signer.
   const signer = {
     accountFor: vi.fn(async () => ({ address: AGENT.toUpperCase() })),
@@ -436,6 +444,29 @@ describe('VaultOutboxProcessor.advance', () => {
       expect.objectContaining({ fn: 'book' }),
       expect.objectContaining({ address: AGENT.toUpperCase() }),
       7,
+      undefined, // CELO mode: no fee currency
+    );
+  });
+
+  // ADR-0025: business agents pay gas in USDC through the adapter; the legacy key holds only CELO.
+  it('pays gas through the USDC adapter for the business agent only', async () => {
+    const own = setup({ usdcGas: true });
+    await own.processor.advance(ORG, 'bill-1', now);
+    expect(own.chain.sign).toHaveBeenCalledWith(
+      VAULT,
+      expect.objectContaining({ fn: 'book' }),
+      expect.anything(),
+      7,
+      FEE_ADAPTER,
+    );
+    const legacy = setup({ usdcGas: true, vault: { agent: LEGACY } });
+    await legacy.processor.advance(ORG, 'bill-1', now);
+    expect(legacy.chain.sign).toHaveBeenCalledWith(
+      VAULT,
+      expect.objectContaining({ fn: 'book' }),
+      expect.anything(),
+      7,
+      undefined,
     );
   });
 
@@ -450,6 +481,7 @@ describe('VaultOutboxProcessor.advance', () => {
         address: privateKeyToAccount(LEGACY_KEY).address,
       }),
       7,
+      undefined, // CELO mode: no fee currency
     );
   });
 

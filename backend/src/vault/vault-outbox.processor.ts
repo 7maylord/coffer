@@ -563,6 +563,14 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
     return later(state === 'WAIT' ? 15_000 : 5 * 60_000);
   }
 
+  /** ADR-0025: business agents pay gas through the USDC adapter when configured; the legacy key only holds CELO. */
+  private feeCurrencyFor(account: LocalAccount): Address | undefined {
+    if (account === this.legacyAgent) return undefined;
+    return this.environment.AGENT_FEE_CURRENCY === 'USDC'
+      ? this.environment.CELO_USDC_FEE_ADAPTER
+      : undefined;
+  }
+
   /** The key for the vault's on-chain agent: the business's own, else the legacy shared one, else none (paused). */
   private async agentFor(
     organizationId: string,
@@ -596,6 +604,7 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
           call,
           account,
           nonce,
+          this.feeCurrencyFor(account),
         );
         await record(hash);
         if (!stillLocked()) return;

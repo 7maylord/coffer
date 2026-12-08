@@ -152,7 +152,7 @@ export class VaultService {
     if (!this.chain || !this.signer || !this.environment.ENCRYPTION_KEY_BASE64)
       return {
         agentAddress: null,
-        agentBalanceWei: null,
+        agentGas: null,
         onChainAgent: null,
         agentRotationNeeded: false,
       };
@@ -165,14 +165,27 @@ export class VaultService {
           .then((state) => state.agent)
           .catch(() => null)
       : null;
-    // Its gas, in wei as a decimal string; null when the chain cannot be read.
-    const agentBalanceWei = await this.chain
-      .nativeBalance(agentAddress)
-      .then((balance) => balance.toString())
+    // Its gas in the fee currency (ADR-0025); null when the chain cannot be read.
+    const usdc =
+      this.environment.AGENT_FEE_CURRENCY === 'USDC' &&
+      this.environment.CELO_USDC_ADDRESS;
+    const chain = this.chain;
+    const agentGas = await (
+      usdc
+        ? chain
+            .latestBlock()
+            .then((block) => chain.tokenBalance(usdc, agentAddress, block))
+        : chain.nativeBalance(agentAddress)
+    )
+      .then((balance) => ({
+        symbol: usdc ? 'USDC' : 'CELO',
+        decimals: usdc ? 6 : 18,
+        balanceAtomic: balance.toString(),
+      }))
       .catch(() => null);
     return {
       agentAddress,
-      agentBalanceWei,
+      agentGas,
       onChainAgent,
       // Paused (zero) is the owner's choice; the existing resume button already targets agentAddress.
       agentRotationNeeded:

@@ -88,6 +88,14 @@ const envSchema = z
     GAS_TOPUP_WEI: wei('200000000000000000'),
     GAS_ORG_DAILY_CAP_WEI: wei('1000000000000000000'),
     GAS_DAILY_CAP_WEI: wei('10000000000000000000'),
+    // ADR-0025: business agents (and the funder) pay gas in USDC via its fee adapter, not the token.
+    AGENT_FEE_CURRENCY: z.enum(['CELO', 'USDC']).default('CELO'),
+    CELO_USDC_FEE_ADAPTER: optionalEvmAddress,
+    // USDC atomic units (6 decimals), never shared with the CELO wei settings above.
+    GAS_USDC_MIN_ATOMIC: wei('100000'),
+    GAS_USDC_TOPUP_ATOMIC: wei('500000'),
+    GAS_USDC_ORG_DAILY_CAP_ATOMIC: wei('2000000'),
+    GAS_USDC_DAILY_CAP_ATOMIC: wei('20000000'),
     PRIVY_APP_ID: optionalSecret,
     // Defaults to Privy's per-app JWKS endpoint; overriding it is rejected outside tests.
     PRIVY_JWKS_URL: z.preprocess(
@@ -144,6 +152,29 @@ const envSchema = z
         path: ['GAS_TOPUP_WEI'],
         message:
           'Gas settings need min < top-up <= per-business daily cap <= global daily cap',
+      });
+    }
+    if (
+      value.AGENT_FEE_CURRENCY === 'USDC' &&
+      (!value.CELO_USDC_FEE_ADAPTER || !value.CELO_USDC_ADDRESS)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['CELO_USDC_FEE_ADAPTER'],
+        message:
+          'USDC gas requires CELO_USDC_FEE_ADAPTER and CELO_USDC_ADDRESS',
+      });
+    }
+    if (
+      value.GAS_USDC_MIN_ATOMIC >= value.GAS_USDC_TOPUP_ATOMIC ||
+      value.GAS_USDC_TOPUP_ATOMIC > value.GAS_USDC_ORG_DAILY_CAP_ATOMIC ||
+      value.GAS_USDC_ORG_DAILY_CAP_ATOMIC > value.GAS_USDC_DAILY_CAP_ATOMIC
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['GAS_USDC_TOPUP_ATOMIC'],
+        message:
+          'USDC gas settings need min < top-up <= per-business daily cap <= global daily cap',
       });
     }
     // ADR-0024: agent keys are sealed with it; an ephemeral key would lose them on restart.

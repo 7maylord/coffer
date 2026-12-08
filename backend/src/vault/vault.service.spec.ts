@@ -233,10 +233,44 @@ describe('VaultService responses', () => {
     vi.mocked(store.binding).mockResolvedValueOnce(boundVault());
     expect(await service.overview(ORG)).toMatchObject({
       agentAddress: BUSINESS_AGENT,
-      agentBalanceWei: '70000000000000000',
+      agentGas: {
+        symbol: 'CELO',
+        decimals: 18,
+        balanceAtomic: '70000000000000000',
+      },
       onChainAgent: `0x${'e'.repeat(40)}`,
       agentRotationNeeded: true,
     });
+  });
+
+  // ADR-0025: in USDC mode the agent's gas is its USDC, read from the token (6 decimals), not CELO.
+  it("reports the agent's gas in USDC when agents pay gas in USDC", async () => {
+    const { chain } = setup();
+    const service = new VaultService(
+      { binding: vi.fn(async () => null) } as unknown as VaultStore,
+      new AssetRegistry(),
+      {
+        ...environment,
+        AGENT_FEE_CURRENCY: 'USDC',
+        CELO_USDC_FEE_ADAPTER: `0x${'6'.repeat(40)}`,
+      },
+      Object.assign(chain, {
+        tokenBalance: vi.fn(async () => 420_000n),
+      }),
+      {
+        accountFor: vi.fn(async () => ({ address: BUSINESS_AGENT })),
+      } as unknown as AgentSigner,
+    );
+    expect((await service.overview(ORG)).agentGas).toEqual({
+      symbol: 'USDC',
+      decimals: 6,
+      balanceAtomic: '420000',
+    });
+    expect(chain.tokenBalance).toHaveBeenCalledWith(
+      TOKEN,
+      BUSINESS_AGENT,
+      1234n,
+    );
   });
 
   it('asks nothing once the vault names the business agent, or while it is paused', async () => {

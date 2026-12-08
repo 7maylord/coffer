@@ -66,6 +66,25 @@ describe('environment safety', () => {
   });
 
   // Agent keys are sealed with this key; an ephemeral one would lose every agent on restart.
+  // ADR-0025: gas is paid through the fee adapter, never the token; no adapter, no USDC gas.
+  it('refuses USDC agent gas without a fee adapter or with mis-ordered USDC settings', () => {
+    const usdc = {
+      AGENT_FEE_CURRENCY: 'USDC',
+      CELO_USDC_ADDRESS: `0x${'7'.repeat(40)}`,
+      CELO_USDC_FEE_ADAPTER: `0x${'8'.repeat(40)}`,
+    };
+    expect(parseEnvironment(usdc)).toMatchObject({
+      AGENT_FEE_CURRENCY: 'USDC',
+      GAS_USDC_TOPUP_ATOMIC: 500_000n,
+    });
+    expect(() =>
+      parseEnvironment({ ...usdc, CELO_USDC_FEE_ADAPTER: '' }),
+    ).toThrow('CELO_USDC_FEE_ADAPTER');
+    expect(() =>
+      parseEnvironment({ ...usdc, GAS_USDC_MIN_ATOMIC: '600000' }),
+    ).toThrow('GAS_USDC_TOPUP_ATOMIC');
+  });
+
   it('refuses the Celo vault without a persistent key encryption key', () => {
     expect(() =>
       parseEnvironment({
