@@ -70,7 +70,7 @@ mainnet with `PayVault` and `InvoiceBook`. Coffer derives its vault from them.
 - Nonces come from the node's pending count, so only one processor instance
   may run. A nonce manager is needed before scaling out.
 - The agent pays gas in CELO; paying gas in USDC (Celo fee abstraction) is
-  not implemented.
+  not implemented. (Business agents can pay in USDC: ADR-0025.)
 - Token and fee-currency addresses must be taken from docs.celo.org and
   Circle's official address list at deploy time, never from memory.
 - **Deployed to Celo Sepolia on 2026-12-06:** factory
