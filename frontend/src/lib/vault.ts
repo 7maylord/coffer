@@ -125,6 +125,17 @@ export function isAddress(value: string): value is Address {
   return /^0x[0-9a-fA-F]{40}$/.test(value);
 }
 
+/** Where a sanctions finding came from (ADR-0026). */
+export function screeningSourceLabel(source: string): string {
+  return (
+    {
+      SANCTIONS_ORACLE: "Chainalysis sanctions list",
+      USDC_BLACKLIST: "Circle USDC blacklist",
+      DENY_LIST: "Coffer deny list",
+    }[source] ?? source
+  );
+}
+
 /** Plain-language reasons the agent asked the owner instead of paying by itself. */
 export function routeReasonLabel(reason: string): string {
   const labels: Record<string, string> = {
@@ -137,6 +148,9 @@ export function routeReasonLabel(reason: string): string {
     POLICY_ORGANIZATION_FROZEN: "Organization frozen",
     POLICY_POLICY_EXPIRED: "Policy expired",
     POLICY_POLICY_MISSING: "No active policy",
+    SCREENING_SANCTIONED: "Supplier address is sanctioned",
+    SCREENING_COUNTERPARTY: "Supplier dealt with a sanctioned address",
+    SCREENING_UNAVAILABLE: "Sanctions check unavailable, retrying",
   };
   return labels[reason] ?? reason.replaceAll("_", " ").toLowerCase();
 }

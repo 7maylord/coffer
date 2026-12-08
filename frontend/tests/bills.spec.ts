@@ -120,6 +120,7 @@ const payees = [
     pendingAddress: null,
     status: "PENDING_FIRST_APPROVAL",
     pinnedAt: null,
+    screening: [],
   },
   {
     id: heldPayeeId,
@@ -129,6 +130,33 @@ const payees = [
     pendingAddress: newAddress,
     status: "ADDRESS_CHANGED_HOLD",
     pinnedAt: null,
+    screening: [],
+  },
+  {
+    id: "7d1f3c2e-5b4a-4c3d-9e8f-0a1b2c3d4e5f",
+    organizationId: orgId,
+    vendorRef: "Kemi Foods",
+    address: `0x${"9".repeat(40)}`,
+    pendingAddress: null,
+    status: "PINNED",
+    pinnedAt: "2026-12-06T10:00:00.000Z",
+    // ADR-0026: sanctioned itself, and it also traded with a sanctioned wallet.
+    screening: [
+      {
+        level: "STOP",
+        source: "SANCTIONS_ORACLE",
+        counterparty: null,
+        txHash: null,
+        createdAt: "2026-12-09T10:00:00.000Z",
+      },
+      {
+        level: "HOLD",
+        source: "DENY_LIST",
+        counterparty: `0x${"d".repeat(40)}`,
+        txHash: `0x${"e".repeat(64)}`,
+        createdAt: "2026-12-09T10:00:00.000Z",
+      },
+    ],
   },
 ];
 
@@ -172,6 +200,19 @@ test("the owner sees why a bill waits and can approve it from their wallet", asy
     page.getByRole("button", { name: "Approve and pay" }),
   ).toBeVisible();
   await expect(page.getByText("40 USDC")).toBeVisible();
+});
+
+// ADR-0026: the owner must see a sanctions finding before approving a payment the agent refused.
+test("the owner sees sanctions findings on a payee", async ({ page }) => {
+  await authenticated(page, "OWNER");
+  await vault(page);
+  await page.goto("/bills");
+  await expect(
+    page.getByText("Sanctioned address · Chainalysis sanctions list"),
+  ).toBeVisible();
+  await expect(
+    page.getByText(`Dealt with sanctioned address 0x${"d".repeat(40)}`),
+  ).toBeVisible();
 });
 
 // ADR-0024: a vault still on the old shared agent is switched by the owner to this business's own.

@@ -27,6 +27,7 @@ import {
   factoryAbi,
   isAddress,
   routeReasonLabel,
+  screeningSourceLabel,
   vaultAbi,
   ZERO_ADDRESS,
   type Address,
@@ -900,6 +901,16 @@ function PayeesTable({
                       </small>
                     </>
                   )}
+                  {payee.screening.map((finding) => (
+                    <span key={`${finding.level}:${finding.counterparty ?? ""}`}>
+                      <br />
+                      <span className="badge danger">
+                        {finding.level === "STOP"
+                          ? `Sanctioned address · ${screeningSourceLabel(finding.source)}`
+                          : `Dealt with sanctioned address ${finding.counterparty} · ${screeningSourceLabel(finding.source)}`}
+                      </span>
+                    </span>
+                  ))}
                 </td>
                 <td>
                   {payee.status === "PINNED"

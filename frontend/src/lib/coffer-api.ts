@@ -953,6 +953,18 @@ const payeeSchema = z
       "ADDRESS_CHANGED_HOLD",
     ]),
     pinnedAt: z.iso.datetime().nullable(),
+    // ADR-0026: open sanctions findings for the payee's current address.
+    screening: z.array(
+      z
+        .object({
+          level: z.enum(["STOP", "HOLD"]),
+          source: z.enum(["SANCTIONS_ORACLE", "USDC_BLACKLIST", "DENY_LIST"]),
+          counterparty: evmAddressSchema.nullable(),
+          txHash: z.string().nullable(),
+          createdAt: z.iso.datetime(),
+        })
+        .strict(),
+    ),
   })
   .strict();
 const vendorBillSchema = z
