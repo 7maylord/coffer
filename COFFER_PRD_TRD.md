@@ -132,7 +132,7 @@ Syncly (MIT, © 2026 Syncly, github.com/neromtoobad) runs bounded agent payments
 |---|---|---|
 | 1 | PayVault + InvoiceBook: agent pays booked bills to approved payees under per-bill and weekly caps; invoices are paid once, for the exact amount, into the vault | **Built** on Celo Sepolia (ADR-0020), with per-business agent keys (ADR-0024) and gas paid in USDC (ADR-0025) |
 | 2 | Payee pinning: a changed payout address stops autopay until the owner confirms it | **Built** (ADR-0020) |
-| 3 | Daily compliance screening (USDC blacklist + OFAC list, one hop out); a hit blocks payment or holds autopay | Planned (P1) |
+| 3 | Daily compliance screening (USDC blacklist + OFAC list, one hop out); a hit blocks payment or holds autopay | **Built** for bill payees: Chainalysis oracle, USDC blacklist and an operator deny list, one hop out (ADR-0026) |
 | 4 | Signed, hash-chained AI CFO decision log whose hash goes into the payment's `reason`, replayable by outsiders | Planned (P1). Coffer's audit events are already hash-chained (ADR-0011); the signed CFO log is not built |
 | 5 | Bill intake: AI reads a photographed bill and checks for duplicates, unusual amounts and a changed payee before booking | Planned (P1). Output is an unattested proposal (ADR-0023) |
 | 6 | Invoice from one sentence, automatic reminders, Monday CFO report with a 7-day cash forecast | Planned (P1) |
@@ -850,6 +850,9 @@ The agent must add a root `README.md` explaining which URLs to open and how to r
 | Dec 2026 — slice 2a | Privy login with verified EVM wallets | ADR-0021 |
 | Dec 2026 — slice 2b | NEAR removed; EVM-wallet approvals; payroll as Celo token transfers | ADR-0022 |
 | Dec 2026 — slice 3 | DeepSeek AI CFO; payroll AI analysis removed | ADR-0023 |
+| Dec 2026 — slice 4 | Per-business vault agent keys, lock-held signing, gas top-ups | ADR-0024 |
+| Dec 2026 — slice 5 | Agent gas paid in USDC (Celo fee abstraction) | ADR-0025 |
+| Dec 2026 — slice 6 | Payee sanctions screening, one hop out | ADR-0026 |
 
 **Critical path rule:** if behind schedule, **reduce demo breadth**, never skip authz/ledger idempotency/settlement safety.
 
