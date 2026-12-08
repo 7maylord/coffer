@@ -9,10 +9,13 @@ import {
   parseAbi,
   type Hex,
   type PublicClient,
+  type SerializeTransactionFn,
+  type Transport,
   type TransactionSerializable,
   type WalletClient,
 } from 'viem';
 import type { LocalAccount } from 'viem/accounts';
+import { chainConfig as celoChainConfig } from 'viem/celo';
 
 export type Address = `0x${string}`;
 
@@ -39,6 +42,7 @@ export const vaultAbi = parseAbi([
 ]);
 const factoryAbi = parseAbi(['function isVault(address) view returns (bool)']);
 const erc20Abi = parseAbi([
+  'function transfer(address to, uint256 value) returns (bool)',
   'function decimals() view returns (uint8)',
   'function symbol() view returns (string)',
   'function balanceOf(address) view returns (uint256)',
@@ -130,12 +134,13 @@ export interface VaultChain {
   pendingNonce(address: Address): Promise<number>;
   /** Native CELO balance, which pays gas. */
   nativeBalance(address: Address): Promise<bigint>;
-  /** Sign a plain CELO transfer without sending it. */
-  signNativeTransfer(
+  /** Sign without sending: CELO to `to`, or `token`'s transfer(to, amount); gas in `feeCurrency` if given. */
+  signTransfer(
     account: LocalAccount,
     to: Address,
-    value: bigint,
+    amount: bigint,
     nonce: number,
+    options: { token?: Address; feeCurrency?: Address },
   ): Promise<{ hash: Hex; raw: Hex }>;
   isVault(factory: Address, vault: Address): Promise<boolean>;
   vaultState(vault: Address): Promise<VaultState>;
@@ -157,11 +162,13 @@ export interface VaultChain {
   latestBlock(): Promise<bigint>;
   finalizedBlock(): Promise<bigint>;
   /** Sign without sending, so the hash is stored before anything reaches the network. */
+  /** `feeCurrency` is a fee adapter (ADR-0025); without it gas is paid in CELO. */
   sign(
     vault: Address,
     call: VaultCall,
     account: LocalAccount,
     nonce: number,
+    feeCurrency?: Address,
   ): Promise<{ hash: Hex; raw: Hex }>;
   broadcast(raw: Hex): Promise<void>;
   receipt(vault: Address, hash: Hex): Promise<VaultReceipt | null>;
@@ -208,22 +215,33 @@ export const VAULT_CHAIN = Symbol('VAULT_CHAIN');
 export class ViemVaultChain implements VaultChain {
   private readonly client: PublicClient;
   private readonly wallet: WalletClient;
+  private readonly serializer: SerializeTransactionFn;
 
-  constructor(config: { rpcUrl: string; chainId: number }) {
+  constructor(config: {
+    rpcUrl: string;
+    chainId: number;
+    transport?: Transport;
+  }) {
+    // Celo's formatters, fee estimation and CIP-64 serializer, so a feeCurrency is honoured (ADR-0025).
     const chain = defineChain({
+      ...celoChainConfig,
       id: config.chainId,
       name: `eip155:${config.chainId}`,
       nativeCurrency: { name: 'CELO', symbol: 'CELO', decimals: 18 },
       rpcUrls: { default: { http: [config.rpcUrl] } },
     });
+    this.serializer = chain.serializers.transaction as SerializeTransactionFn;
+    const transport =
+      config.transport ?? http(config.rpcUrl, { timeout: 15_000 });
+    // Typed as the generic clients; the Celo chain config still drives formatting and fees.
     this.client = createPublicClient({
       chain,
-      transport: http(config.rpcUrl, { timeout: 15_000 }),
-    });
+      transport,
+    }) as unknown as PublicClient;
     this.wallet = createWalletClient({
       chain,
-      transport: http(config.rpcUrl, { timeout: 15_000 }),
-    });
+      transport,
+    }) as unknown as WalletClient;
   }
 
   chainId() {
@@ -238,21 +256,45 @@ export class ViemVaultChain implements VaultChain {
     return this.client.getBalance({ address });
   }
 
-  async signNativeTransfer(
+  signTransfer(
     account: LocalAccount,
     to: Address,
-    value: bigint,
+    amount: bigint,
     nonce: number,
+    options: { token?: Address; feeCurrency?: Address },
+  ) {
+    return options.token
+      ? this.signRequest(account, nonce, options.feeCurrency, {
+          to: options.token,
+          data: encodeFunctionData({
+            abi: erc20Abi,
+            functionName: 'transfer',
+            args: [to, amount],
+          }),
+        })
+      : this.signRequest(account, nonce, options.feeCurrency, {
+          to,
+          value: amount,
+        });
+  }
+
+  /** Prepare (fees in `feeCurrency` when given) and sign with Celo's serializer, without sending. */
+  private async signRequest(
+    account: LocalAccount,
+    nonce: number,
+    feeCurrency: Address | undefined,
+    tx: { to: Address; data?: Hex; value?: bigint },
   ) {
     const request = await this.wallet.prepareTransactionRequest({
       account,
       chain: this.wallet.chain,
-      to,
-      value,
       nonce,
-    });
+      ...tx,
+      ...(feeCurrency ? { feeCurrency } : {}),
+    } as Parameters<WalletClient['prepareTransactionRequest']>[0]);
     const raw = await account.signTransaction(
       request as TransactionSerializable,
+      { serializer: this.serializer },
     );
     return { hash: keccak256(raw), raw };
   }
@@ -392,23 +434,17 @@ export class ViemVaultChain implements VaultChain {
   }
 
   /** The nonce comes from AgentNonces, never from the node, so several processors can sign (ADR-0024). */
-  async sign(
+  sign(
     vault: Address,
     call: VaultCall,
     account: LocalAccount,
     nonce: number,
+    feeCurrency?: Address,
   ) {
-    const request = await this.wallet.prepareTransactionRequest({
-      account,
-      chain: this.wallet.chain,
+    return this.signRequest(account, nonce, feeCurrency, {
       to: vault,
       data: encodeCall(call),
-      nonce,
     });
-    const raw = await account.signTransaction(
-      request as TransactionSerializable,
-    );
-    return { hash: keccak256(raw), raw };
   }
 
   async broadcast(raw: Hex) {

@@ -68,11 +68,12 @@ export class GasTopUps implements OnModuleDestroy {
           everyone + amount > this.environment.GAS_DAILY_CAP_WEI
         )
           return 'CAPPED';
-        const { hash, raw } = await this.chain.signNativeTransfer(
+        const { hash, raw } = await this.chain.signTransfer(
           funder,
           agent,
           amount,
           nonce,
+          {},
         );
         const row = await this.prisma.gasTopUp.create({
           data: {

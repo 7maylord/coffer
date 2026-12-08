@@ -36,7 +36,7 @@ function fakeChain() {
   const chain = {
     nativeBalance: async (address: Address) => balances.get(address) ?? 0n,
     pendingNonce: async () => pending,
-    signNativeTransfer: async (
+    signTransfer: async (
       account: { address: string },
       to: Address,
       value: bigint,
