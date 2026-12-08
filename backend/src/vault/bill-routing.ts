@@ -34,7 +34,12 @@ export type RouteReason =
   | 'PAYEE_NOT_ALLOWED_ONCHAIN'
   | 'OVER_PER_BILL_CAP'
   | 'OVER_WEEK_CAP'
+  | 'SCREENING_SANCTIONED'
+  | 'SCREENING_COUNTERPARTY'
   | `POLICY_${string}`;
+
+/** ADR-0026: STOP is a direct sanctions hit on the payee; HOLD means it dealt with a sanctioned address. */
+export type Screening = 'CLEAR' | 'STOP' | 'HOLD';
 
 export interface RouteInput {
   payee: { status: PayeeStatus; address: string };
@@ -48,10 +53,11 @@ export interface RouteInput {
     weekStart: bigint; // unix seconds
   };
   nowSeconds: bigint;
+  screening: Screening;
 }
 
 export type Route =
-  | { action: 'HOLD'; reasons: [] }
+  | { action: 'HOLD'; reasons: RouteReason[] }
   | { action: 'AUTOPAY'; reasons: [] }
   | { action: 'PROPOSE'; reasons: RouteReason[] };
 
@@ -64,8 +70,11 @@ export function routeBill(input: RouteInput): Route {
     input.payee.address !== input.bill.payeeAddress
   )
     return { action: 'HOLD', reasons: [] };
+  if (input.screening === 'STOP')
+    return { action: 'HOLD', reasons: ['SCREENING_SANCTIONED'] };
 
   const reasons: RouteReason[] = [];
+  if (input.screening === 'HOLD') reasons.push('SCREENING_COUNTERPARTY');
   if (input.payee.status === 'PENDING_FIRST_APPROVAL')
     reasons.push('FIRST_PAYMENT_NEEDS_OWNER');
   if (input.policy.outcome !== 'ALLOW')

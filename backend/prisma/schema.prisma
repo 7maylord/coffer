@@ -202,6 +202,7 @@ model Organization {
   payVaultBinding        PayVaultBinding?
   vaultAgent             VaultAgent?
   gasTopUps              GasTopUp[]
+  screeningFindings      ScreeningFinding[]
   payees                 Payee[]
   vendorBills            VendorBill[]
   vaultInvoices          VaultInvoice[]
@@ -1070,20 +1071,24 @@ model PayVaultBinding {
 }
 
 model Payee {
-  id                   String       @id @default(uuid()) @db.Uuid
-  organizationId       String       @db.Uuid
+  id                   String             @id @default(uuid()) @db.Uuid
+  organizationId       String             @db.Uuid
   vendorRef            String
   address              String
   pendingAddress       String?
-  status               PayeeStatus  @default(PENDING_FIRST_APPROVAL)
+  status               PayeeStatus        @default(PENDING_FIRST_APPROVAL)
   pinnedAt             DateTime?
-  addressConfirmedById String?      @db.Uuid
+  addressConfirmedById String?            @db.Uuid
   addressConfirmedAt   DateTime?
-  version              Int          @default(1)
-  createdAt            DateTime     @default(now())
-  updatedAt            DateTime     @updatedAt
-  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  version              Int                @default(1)
+  /// ADR-0026: last direct sanctions re-screen, and the last block the one-hop scan has read.
+  screenedAt           DateTime?
+  hopCursorBlock       BigInt?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+  organization         Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   bills                VendorBill[]
+  screeningFindings    ScreeningFinding[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, vendorRef])
@@ -1197,4 +1202,35 @@ model GasTopUp {
 
   @@index([organizationId, sentAt])
   @@index([sentAt])
+}
+
+enum ScreeningLevel {
+  STOP
+  HOLD
+}
+
+enum ScreeningSource {
+  SANCTIONS_ORACLE
+  USDC_BLACKLIST
+  DENY_LIST
+}
+
+/// ADR-0026: a payee address that is sanctioned (STOP), or that sent to or received from one (HOLD).
+model ScreeningFinding {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  payeeId        String          @db.Uuid
+  address        String
+  level          ScreeningLevel
+  source         ScreeningSource
+  /// Empty for a direct hit; the sanctioned address on the other side of a transfer for HOLD.
+  counterparty   String          @default("")
+  txHash         String?
+  createdAt      DateTime        @default(now())
+  clearedAt      DateTime?
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  payee          Payee           @relation(fields: [payeeId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([payeeId, address, level, counterparty])
+  @@index([organizationId])
 }

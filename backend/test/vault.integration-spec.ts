@@ -25,6 +25,7 @@ import { PrismaLedgerStore } from '../src/treasury/prisma-ledger.store.js';
 import { LocalKeystoreSigner } from '../src/vault/agent-keys.js';
 import { AgentNonces } from '../src/vault/agent-nonce.js';
 import { GasTopUps } from '../src/vault/gas-topup.js';
+import { PayeeScreening } from '../src/vault/screening.js';
 import { PrismaVaultStore } from '../src/vault/prisma-vault.store.js';
 import {
   ViemVaultChain,
@@ -106,6 +107,7 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
   let signer: LocalKeystoreSigner;
   let nonces: AgentNonces;
   let gas: GasTopUps;
+  let screening: PayeeScreening;
   let makeProcessor: (chainOverride: VaultChain) => VaultOutboxProcessor;
 
   async function deploy(abi: Abi, bytecode: Hex, args: unknown[] = []) {
@@ -274,6 +276,12 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
     signer = new LocalKeystoreSigner(environment);
     nonces = new AgentNonces(environment);
     gas = new GasTopUps(environment, realChain, nonces);
+    // Anvil has no sanctions oracle or USDC blacklist: real screening over a clean lookup.
+    screening = new PayeeScreening(
+      environment,
+      { sanctioned: async () => false, blacklisted: async () => false },
+      realChain,
+    );
     service = new VaultService(store, assets, environment, realChain, signer);
     makeProcessor = (c) =>
       new VaultOutboxProcessor(
@@ -287,6 +295,7 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
         signer,
         nonces,
         gas,
+        screening,
       );
     processor = makeProcessor(realChain);
   }, 120_000);
@@ -297,6 +306,7 @@ describe('Celo pay vault on anvil (ADR-0020)', () => {
     await signer?.onModuleDestroy();
     await nonces?.onModuleDestroy();
     await gas?.onModuleDestroy();
+    await screening?.onModuleDestroy();
     await ledgerStore?.onModuleDestroy?.();
     await prisma.$disconnect();
   });

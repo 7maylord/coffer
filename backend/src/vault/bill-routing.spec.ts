@@ -18,6 +18,7 @@ function input(overrides: Partial<RouteInput> = {}): RouteInput {
       weekStart: now - 60n,
     },
     nowSeconds: now,
+    screening: 'CLEAR',
     ...overrides,
   };
 }
@@ -119,5 +120,33 @@ describe('routeBill: when the agent may pay by itself', () => {
       }),
     );
     expect(route.action).toBe('AUTOPAY');
+  });
+});
+
+describe('routeBill: sanctions screening (ADR-0026)', () => {
+  it('holds a bill to a sanctioned payee even when every other rule would autopay it', () => {
+    // The agent must never send Coffer's money to a sanctioned address, and the owner must look first.
+    expect(routeBill(input({ screening: 'STOP' }))).toEqual({
+      action: 'HOLD',
+      reasons: ['SCREENING_SANCTIONED'],
+    });
+  });
+
+  it('sends a payee who dealt with a sanctioned address to the owner instead of autopaying', () => {
+    expect(routeBill(input({ screening: 'HOLD' }))).toEqual({
+      action: 'PROPOSE',
+      reasons: ['SCREENING_COUNTERPARTY'],
+    });
+  });
+
+  it('keeps the address-change hold ahead of a counterparty finding', () => {
+    expect(
+      routeBill(
+        input({
+          screening: 'HOLD',
+          payee: { status: 'ADDRESS_CHANGED_HOLD', address: supplier },
+        }),
+      ).action,
+    ).toBe('HOLD');
   });
 });

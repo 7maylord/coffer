@@ -11,6 +11,8 @@ describe('environment safety', () => {
     { REDIS_URL: 'file:///tmp/private' },
     { FEATURE_PAYROLL_BATCH_PAYOUT: 'true' },
     { FEATURE_MULTI_TENANT_BILLING: 'true' },
+    // A typo in the deny list must stop the boot, not silently drop an address from screening.
+    { SCREEN_DENY: '0x1234,0x40C57923924B5c5c5455c48D93317139ADDaC8fb' },
   ])('rejects unsupported or unsafe configuration: %o', (input) => {
     expect(() => parseEnvironment(input)).toThrow('Invalid configuration:');
   });
@@ -25,6 +27,19 @@ describe('environment safety', () => {
       }),
     ).toThrow('Invalid configuration: DATABASE_URL');
   });
+  it('reads the sanctions deny list case-insensitively and defaults to the Chainalysis oracle', () => {
+    const result = parseEnvironment({
+      SCREEN_DENY: ' 0xAbCdEf0123456789abcdef0123456789ABCDEF01 , ',
+    });
+    expect(result.SCREEN_DENY).toEqual([
+      '0xabcdef0123456789abcdef0123456789abcdef01',
+    ]);
+    expect(result.SANCTIONS_ORACLE_ADDRESS).toBe(
+      '0x40c57923924b5c5c5455c48d93317139addac8fb',
+    );
+    expect(parseEnvironment({}).SCREEN_DENY).toEqual([]);
+  });
+
   it('defaults to mock settlement with live transfers disabled', () => {
     const result = parseEnvironment({});
 

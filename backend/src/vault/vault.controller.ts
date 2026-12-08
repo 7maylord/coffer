@@ -104,7 +104,7 @@ export class VaultController {
   @Get('payees')
   @RequireOrganizationPermission('vault:read')
   @ApiParam({ name: 'orgId', type: String })
-  @ApiOperation({ summary: 'Payees and their pinning status' })
+  @ApiOperation({ summary: 'Payees, their pinning status and open sanctions findings' })
   payees(@Param('orgId') organizationId: string) {
     return this.vaults.payees(parse(uuid, organizationId));
   }

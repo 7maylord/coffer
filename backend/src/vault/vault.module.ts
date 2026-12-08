@@ -9,6 +9,11 @@ import { AGENT_SIGNER, LocalKeystoreSigner } from './agent-keys.js';
 import { AgentNonces } from './agent-nonce.js';
 import { GasTopUps } from './gas-topup.js';
 import { PrismaVaultStore } from './prisma-vault.store.js';
+import {
+  PayeeScreening,
+  SANCTIONS_LOOKUPS,
+  ViemSanctionsLookups,
+} from './screening.js';
 import { VAULT_CHAIN, ViemVaultChain } from './vault-chain.js';
 import { VaultOutboxProcessor } from './vault-outbox.processor.js';
 import {
@@ -46,6 +51,19 @@ import { VAULT_STORE } from './vault.types.js';
     { provide: AGENT_SIGNER, useExisting: LocalKeystoreSigner },
     AgentNonces,
     GasTopUps,
+    {
+      provide: SANCTIONS_LOOKUPS,
+      inject: [APP_ENVIRONMENT],
+      useFactory: (env: AppEnvironment) =>
+        new ViemSanctionsLookups(
+          {
+            rpcUrl: env.SANCTIONS_ORACLE_RPC_URL,
+            address: env.SANCTIONS_ORACLE_ADDRESS,
+          },
+          { rpcUrl: env.CELO_RPC_URL, token: env.CELO_USDC_ADDRESS },
+        ),
+    },
+    PayeeScreening,
     VaultService,
     VaultOutboxProcessor,
   ],

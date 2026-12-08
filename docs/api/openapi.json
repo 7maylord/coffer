@@ -8595,7 +8595,7 @@
             "cookie": []
           }
         ],
-        "summary": "Payees and their pinning status",
+        "summary": "Payees, their pinning status and open sanctions findings",
         "tags": [
           "vault"
         ]

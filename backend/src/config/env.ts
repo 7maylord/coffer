@@ -96,6 +96,31 @@ const envSchema = z
     GAS_USDC_TOPUP_ATOMIC: wei('500000'),
     GAS_USDC_ORG_DAILY_CAP_ATOMIC: wei('2000000'),
     GAS_USDC_DAILY_CAP_ATOMIC: wei('20000000'),
+    // ADR-0026: Chainalysis Sanctions Oracle, read-only on Celo mainnet (not deployed on Sepolia).
+    SANCTIONS_ORACLE_RPC_URL: serviceUrl(['https:', 'http:']).default(
+      'https://forno.celo.org',
+    ),
+    SANCTIONS_ORACLE_ADDRESS: z
+      .string()
+      .regex(/^0x[0-9a-fA-F]{40}$/)
+      .default('0x40C57923924B5c5c5455c48D93317139ADDaC8fb')
+      .transform((value) => value.toLowerCase() as `0x${string}`),
+    // Operator deny list, comma-separated; the only way to produce a screening hit on testnet.
+    SCREEN_DENY: z.preprocess(
+      (value) =>
+        typeof value === 'string'
+          ? value
+              .split(',')
+              .map((entry) => entry.trim())
+              .filter(Boolean)
+          : (value ?? []),
+      z.array(
+        z
+          .string()
+          .regex(/^0x[0-9a-fA-F]{40}$/)
+          .transform((value) => value.toLowerCase() as `0x${string}`),
+      ),
+    ),
     PRIVY_APP_ID: optionalSecret,
     // Defaults to Privy's per-app JWKS endpoint; overriding it is rejected outside tests.
     PRIVY_JWKS_URL: z.preprocess(

@@ -120,11 +120,32 @@ export class PrismaVaultStore implements VaultStore, OnModuleDestroy {
   }
 
   async payees(organizationId: string) {
+    const holdSince = new Date(Date.now() - 30 * 86_400_000); // ADR-0026 hop-finding lifetime
     const rows = await this.prisma.payee.findMany({
       where: { organizationId },
       orderBy: { createdAt: 'desc' },
+      include: {
+        screeningFindings: {
+          where: {
+            clearedAt: null,
+            OR: [{ level: 'STOP' }, { createdAt: { gte: holdSince } }],
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
     });
-    return rows.map(toPayee);
+    return rows.map((row) => ({
+      ...toPayee(row),
+      screening: row.screeningFindings
+        .filter((finding) => finding.address === row.address.toLowerCase())
+        .map((finding) => ({
+          level: finding.level,
+          source: finding.source,
+          counterparty: (finding.counterparty || null) as Address | null,
+          txHash: finding.txHash,
+          createdAt: finding.createdAt,
+        })),
+    }));
   }
 
   async payee(organizationId: string, payeeId: string) {
@@ -272,6 +293,9 @@ export class PrismaVaultStore implements VaultStore, OnModuleDestroy {
           address: payee.pendingAddress,
           pendingAddress: null,
           status: PayeeStatus.PENDING_FIRST_APPROVAL,
+          // ADR-0026: a new address is screened and scanned from scratch.
+          screenedAt: null,
+          hopCursorBlock: null,
           pinnedAt: null,
           addressConfirmedById: input.actorUserId,
           addressConfirmedAt: now,

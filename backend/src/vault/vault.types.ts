@@ -37,6 +37,16 @@ export interface PayeeRecord {
   pendingAddress: Address | null;
   status: PayeeStatus;
   pinnedAt: Date | null;
+  /** ADR-0026: open sanctions findings for the current address; listed by `payees` only. */
+  screening?: PayeeFinding[];
+}
+
+export interface PayeeFinding {
+  level: 'STOP' | 'HOLD';
+  source: 'SANCTIONS_ORACLE' | 'USDC_BLACKLIST' | 'DENY_LIST';
+  counterparty: Address | null;
+  txHash: string | null;
+  createdAt: Date;
 }
 
 export interface BillRecord {

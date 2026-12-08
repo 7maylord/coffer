@@ -16,7 +16,8 @@ import { LedgerService } from '../treasury/ledger.service.js';
 import { AGENT_SIGNER, type AgentSigner } from './agent-keys.js';
 import { AgentNonces } from './agent-nonce.js';
 import { GasTopUps } from './gas-topup.js';
-import { routeBill } from './bill-routing.js';
+import { PayeeScreening } from './screening.js';
+import { routeBill, type Screening } from './bill-routing.js';
 import {
   VAULT_CHAIN,
   type Address,
@@ -47,6 +48,7 @@ const later = (afterMs: number): Next => ({ done: false, afterMs });
 const UNCONFIRMED_AFTER_MS = 10 * 60_000;
 const MAX_ATTEMPTS = 200;
 const SWEEP_EVERY_MS = 15_000;
+const SCREEN_EVERY_MS = 30 * 60_000;
 
 @Injectable()
 export class VaultOutboxProcessor implements OnModuleDestroy {
@@ -54,6 +56,7 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
   private stopping = false;
   private loop?: Promise<void>;
   private lastSweep = 0;
+  private lastScreen = 0;
   /** The slice-1 shared key; signs only for vaults not yet switched to their business agent. */
   private readonly legacyAgent: LocalAccount | null;
 
@@ -70,6 +73,8 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
     @Inject(AgentNonces)
     private readonly nonces: Pick<AgentNonces, 'withNonce'>,
     @Inject(GasTopUps) private readonly gas: Pick<GasTopUps, 'ensure'>,
+    @Inject(PayeeScreening)
+    private readonly screening: Pick<PayeeScreening, 'check' | 'sweep'>,
   ) {
     this.legacyAgent = environment.VAULT_AGENT_PRIVATE_KEY
       ? privateKeyToAccount(environment.VAULT_AGENT_PRIVATE_KEY as Hex)
@@ -462,6 +467,19 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
     );
     const payee = await this.store.payee(organizationId, bill.payeeId);
     if (!payee) return DONE;
+    let screening: Screening;
+    try {
+      screening = await this.screening.check(payee, now);
+    } catch {
+      // ADR-0026: a sanctions source that can't answer is never "clear". Sign nothing, look again later.
+      await this.store.settle({
+        organizationId,
+        billId,
+        status: 'BOOKED',
+        routeReasons: ['SCREENING_UNAVAILABLE'],
+      });
+      return later(5 * 60_000);
+    }
     const decision = routeBill({
       payee: { status: payee.status, address: payee.address },
       bill: {
@@ -480,9 +498,15 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
         weekStart: state.weekStart,
       },
       nowSeconds: BigInt(Math.floor(now.getTime() / 1000)),
+      screening,
     });
     if (decision.action === 'HOLD') {
-      await this.store.settle({ organizationId, billId, status: 'HELD' });
+      await this.store.settle({
+        organizationId,
+        billId,
+        status: 'HELD',
+        routeReasons: decision.reasons,
+      });
       return DONE;
     }
     if (decision.action === 'AUTOPAY')
@@ -832,6 +856,11 @@ export class VaultOutboxProcessor implements OnModuleDestroy {
         if (Date.now() - this.lastSweep > SWEEP_EVERY_MS) {
           this.lastSweep = Date.now();
           await this.sweepInvoices();
+        }
+        if (Date.now() - this.lastScreen > SCREEN_EVERY_MS) {
+          this.lastScreen = Date.now();
+          // ponytail: runs inline with the drain loop; move to its own loop if a sweep gets slow.
+          await this.screening.sweep();
         }
         if (!(await this.drainOnce())) await delay(1000);
       } catch {

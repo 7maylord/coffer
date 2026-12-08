@@ -20,6 +20,7 @@ import type {
 } from './vault-chain.js';
 import type { AgentNonces } from './agent-nonce.js';
 import type { GasTopUps } from './gas-topup.js';
+import type { PayeeScreening } from './screening.js';
 import type { AgentSigner } from './agent-keys.js';
 import { VaultOutboxProcessor } from './vault-outbox.processor.js';
 import type { VaultService } from './vault.service.js';
@@ -116,6 +117,7 @@ function setup(
     gas?: 'READY' | 'WAIT' | 'CAPPED';
     lockLost?: boolean;
     usdcGas?: boolean;
+    screening?: 'CLEAR' | 'STOP' | 'HOLD' | 'DOWN';
     cashSyncedBlock?: bigint | null;
     transfers?: TokenTransfer[];
     balance?: bigint;
@@ -333,6 +335,13 @@ function setup(
   const gas = {
     ensure: vi.fn(async () => options.gas ?? 'READY'),
   } as unknown as GasTopUps;
+  const screening = {
+    check: vi.fn(async () => {
+      if (options.screening === 'DOWN') throw new Error('oracle RPC down');
+      return options.screening ?? 'CLEAR';
+    }),
+    sweep: vi.fn(async () => undefined),
+  } as unknown as PayeeScreening;
   const processor = new VaultOutboxProcessor(
     env,
     store,
@@ -344,6 +353,7 @@ function setup(
     signer,
     nonces,
     gas,
+    screening,
   );
   return { processor, store, chain, ledger, calls, nonces, gas };
 }
@@ -381,6 +391,51 @@ describe('VaultOutboxProcessor.advance', () => {
     });
     await processor.advance(ORG, 'bill-1', now);
     expect(calls).toEqual(['sign:autopay', 'record:AUTOPAY', 'broadcast']);
+  });
+
+  // ADR-0026: the agent must never send Coffer's money to a sanctioned address.
+  it('holds, signing nothing, a bill whose payee is sanctioned', async () => {
+    const { processor, store, calls } = setup({
+      bill: { status: 'BOOKED' },
+      onChain: { status: 'BOOKED' },
+      screening: 'STOP',
+    });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(calls.filter((c) => c.startsWith('sign'))).toEqual([]);
+    expect(store.settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'HELD',
+        routeReasons: ['SCREENING_SANCTIONED'],
+      }),
+    );
+  });
+
+  // A sanctions source that cannot answer is not a "no": fail closed and retry.
+  it('signs nothing while a sanctions lookup fails, and retries later', async () => {
+    const { processor, store, calls } = setup({
+      bill: { status: 'BOOKED' },
+      onChain: { status: 'BOOKED' },
+      screening: 'DOWN',
+    });
+    expect(await processor.advance(ORG, 'bill-1', now)).toEqual({
+      done: false,
+      afterMs: 300_000,
+    });
+    expect(calls.filter((c) => c.startsWith('sign'))).toEqual([]);
+    expect(store.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ routeReasons: ['SCREENING_UNAVAILABLE'] }),
+    );
+  });
+
+  it('asks the owner instead of autopaying a payee that dealt with a sanctioned address', async () => {
+    const { processor, calls } = setup({
+      bill: { status: 'BOOKED' },
+      onChain: { status: 'BOOKED' },
+      screening: 'HOLD',
+    });
+    await processor.advance(ORG, 'bill-1', now);
+    expect(calls).toContain('sign:propose');
+    expect(calls).not.toContain('sign:autopay');
   });
 
   it('proposes, never autopays, the first payment to a new supplier', async () => {
