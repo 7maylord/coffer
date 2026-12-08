@@ -124,7 +124,23 @@ Coffer runs on **Celo**: ADR-0020 (bounded-autopay vault), ADR-0021 (Privy login
 | Private Payroll | CSV synthetic data, encryption, self-only payslip, deterministic exception checks | Wallet-signed Celo payouts, verified on chain | Real employer onboarding, payroll compliance, batch engine, regulated partners, encryption lifecycle |
 | Observability | Logs, audit events, trace IDs, status dashboard | Alerting for stuck settlements | SLOs, on-call, incident response, red-team exercises |
 
-### 3.1 Scope release gates
+### 3.1 Features adopted from Syncly
+
+Syncly (MIT, © 2026 Syncly, github.com/neromtoobad) runs bounded agent payments on Arc. These are the features Coffer takes from it, in build order. Copied code keeps Syncly's notice. Coffer does **not** take Syncly's AI-agency product, its JSON-file state or its single shared agent key.
+
+| # | Feature | Coffer status |
+|---|---|---|
+| 1 | PayVault + InvoiceBook: agent pays booked bills to approved payees under per-bill and weekly caps; invoices are paid once, for the exact amount, into the vault | **Built** on Celo Sepolia (ADR-0020), with per-business agent keys (ADR-0024) and gas paid in USDC (ADR-0025) |
+| 2 | Payee pinning: a changed payout address stops autopay until the owner confirms it | **Built** (ADR-0020) |
+| 3 | Daily compliance screening (USDC blacklist + OFAC list, one hop out); a hit blocks payment or holds autopay | Planned (P1) |
+| 4 | Signed, hash-chained AI CFO decision log whose hash goes into the payment's `reason`, replayable by outsiders | Planned (P1). Coffer's audit events are already hash-chained (ADR-0011); the signed CFO log is not built |
+| 5 | Bill intake: AI reads a photographed bill and checks for duplicates, unusual amounts and a changed payee before booking | Planned (P1). Output is an unattested proposal (ADR-0023) |
+| 6 | Invoice from one sentence, automatic reminders, Monday CFO report with a 7-day cash forecast | Planned (P1) |
+| 7 | Treasury buckets (operating, reserve, …) with a reserve floor the CFO re-plans around | Planned (P1) |
+| 8 | Agent service purchases over **x402** (HTTP 402 paid APIs), never retrying after signing, retrying only when the seller declined | Planned (P1). Replaces the mock vendor in J-03. **Not used anywhere yet**: x402 appears only in `frontend/pnpm-lock.yaml` as an optional dependency of Privy's SDK. Confirm x402 support on Celo before building |
+| 9 | Local-currency on-ramp with daily caps (Syncly's NairaDesk) | Later (P2). Check Celo-native ramps such as MiniPay first |
+
+### 3.2 Scope release gates
 
 - **Gate G0 — Foundations:** baseline tools, auth, DB, lint/typecheck/test/CI.
 - **Gate G1 — Transaction kernel:** durable ledger, idempotency, policy rules, payment mocks, outbox workers.
