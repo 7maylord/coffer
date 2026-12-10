@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { AppEnvironment } from '../config/env.js';
 import { deepseekJson } from '../automation/deepseek.js';
@@ -107,6 +106,3 @@ export function toInvoiceDraft(output: unknown, decimals: number) {
     return null; // more decimals than the currency has
   }
 }
-
-export const sentenceSha256 = (text: string) =>
-  createHash('sha256').update(text).digest('hex');

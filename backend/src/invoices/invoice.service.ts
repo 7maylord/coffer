@@ -1,6 +1,5 @@
 import {
   INVOICE_DRAFTER,
-  sentenceSha256,
   toInvoiceDraft,
   type InvoiceDrafter,
 } from './invoice-draft.js';
@@ -80,14 +79,22 @@ export class InvoiceService {
       model: this.drafter.model,
       attestationStatus: 'NOT_REQUESTED' as const,
     };
-    // The sentence may name people: the log keeps only its hash.
+    // The log is append-only, so it must hold no personal data: no sentence (not even a hash a
+    // guess could reverse), no customer name or email, no line descriptions. Amounts only.
+    const draftId = randomUUID();
     const entry = await this.store.logInvoiceDraft(organizationId, {
-      sentenceSha256: sentenceSha256(input.text),
-      ...proposal,
+      draftId,
+      currency: input.currency,
+      lineAmountsAtomic: draft.lineItems.map((item) => item.amountAtomic),
+      dueDate: draft.dueDate,
+      customerEmailFound: 'email' in draft.customer,
+      provider: proposal.provider,
+      model: proposal.model,
+      attestationStatus: proposal.attestationStatus,
       providerRequestId: reading.id ?? null,
       requestedBy: actorUserId,
     });
-    return { ...proposal, logSequence: entry.sequence };
+    return { ...proposal, draftId, logSequence: entry.sequence };
   }
 
   async create(

@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { parseEnvironment } from '../src/config/env.js';
 import { AssetRegistry } from '../src/treasury/asset-registry.js';
-import { MockInvoiceDrafter } from '../src/invoices/invoice-draft.js';
 import { InvoiceService } from '../src/invoices/invoice.service.js';
 import { PrismaInvoiceStore } from '../src/invoices/prisma-invoice.store.js';
 
@@ -17,7 +16,18 @@ describe('invoice draft from one sentence (Postgres, ADR-0029)', () => {
     store,
     new AssetRegistry(),
     undefined,
-    new MockInvoiceDrafter(),
+    // Echoes the customer named in the sentence, like a real model would.
+    {
+      provider: 'test',
+      model: 'echo',
+      draft: async () => ({
+        output: {
+          customer: { displayName: 'Ada Okafor', email: 'ada@okafor.test' },
+          lineItems: [{ description: 'Consulting for Ada', amount: '1200' }],
+          dueDate: null,
+        },
+      }),
+    },
   );
   let organizationId: string;
   let userId: string;
@@ -64,7 +74,10 @@ describe('invoice draft from one sentence (Postgres, ADR-0029)', () => {
     });
     expect(entry!.kind).toBe('INVOICE_DRAFT');
     // The sentence can name a person; it must not sit in the log.
-    expect(JSON.stringify(entry)).not.toContain('Ada Okafor');
+    const logged = JSON.stringify(entry);
+    expect(logged).not.toContain('Ada');
+    expect(logged).not.toContain('okafor.test');
+    expect(entry!.payload).toMatchObject({ lineAmountsAtomic: ['1200000000'] });
   });
 
   it('refuses an unknown currency before calling the model', async () => {

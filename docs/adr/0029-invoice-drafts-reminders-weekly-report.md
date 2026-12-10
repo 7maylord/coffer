@@ -21,8 +21,11 @@ the pay link after the invoice is issued.
    integer atomic units by the exact decimal parser, and invalid output is
    refused. Nothing is created: the person saves a draft through the normal
    create route, and issuing stays a separate human step. The provider follows
-   `AI_CFO_PROVIDER`. Each draft is an `INVOICE_DRAFT` CFO log entry holding a
-   hash of the sentence, not the sentence.
+   `AI_CFO_PROVIDER`. Each draft is an `INVOICE_DRAFT` CFO log entry under a
+   random draft id. Because the log is append-only and can never be erased, it
+   holds no personal data: only currency, line amounts, due date, provider and
+   model. It holds no sentence, no hash of it (a short sentence's hash can be
+   guessed), and no customer name, email or line description.
 2. **Reminders** are deterministic: `DUE_SOON` three days before the due date,
    `DUE_TODAY`, and `OVERDUE` seven days after, only for issued invoices whose
    customer has an email. A unique `(invoiceId, kind)` row means each goes out

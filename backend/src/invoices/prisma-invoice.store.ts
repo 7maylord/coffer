@@ -47,7 +47,7 @@ export class PrismaInvoiceStore implements InvoiceStore, OnModuleDestroy {
       appendCfoLog(tx, cfoLogSigner(this.environment.CFO_LOG_SIGNING_KEY), {
         organizationId,
         kind: 'INVOICE_DRAFT',
-        entityId: payload.sentenceSha256,
+        entityId: payload.draftId,
         payload,
       }),
     );
