@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth/auth-provider";
 import { Icon } from "@/components/coffer/icon";
 import { StateToast } from "@/components/ui/state-toast";
+import { CfoForecast } from "@/components/automation/cfo-forecast";
 import {
   ApiError,
   cofferApi,
@@ -22,6 +23,7 @@ import {
   canDecideCfoProposal,
   canManageAgents,
   canPurchaseForAgent,
+  canReadCfoLog,
 } from "@/lib/workspace-access";
 
 const DECIMALS = 6;
@@ -244,6 +246,14 @@ export function AuthenticatedCfo() {
           </small>
         </div>
       </section>
+
+      {organizationId && role && (
+        <CfoForecast
+          organizationId={organizationId}
+          canForecast={canCreateCfoProposal(role)}
+          canReadLog={canReadCfoLog(role)}
+        />
+      )}
 
       <div className="automation-layout">
         <section className="panel automation-rail">

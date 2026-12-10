@@ -476,3 +476,78 @@ test("enabled agent commerce binds the offer, reaches quorum and records only mo
   ).toBeVisible();
   await expect(page.getByText(/no external transfer occurred/i)).toBeVisible();
 });
+
+test("CFO forecast shows exact daily amounts and the signed log state", async ({
+  page,
+}) => {
+  const day = (date: string, inflow: string, outflow: string, net: string) => ({
+    date,
+    inflowAtomic: inflow,
+    outflowAtomic: outflow,
+    netAtomic: net,
+  });
+  let forecastRequests = 0;
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/ai/cfo/workspace`, (route) =>
+    route.fulfill({ status: 200, json: cfoWorkspace([]) }),
+  );
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/invoices`, (route) =>
+    route.fulfill({ status: 200, json: [invoice()] }),
+  );
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/treasury`, (route) =>
+    route.fulfill({ status: 200, json: treasury() }),
+  );
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/ai/cfo/log`, (route) =>
+    route.fulfill({
+      status: 200,
+      json: {
+        expectedSigner: `0x${"ab".repeat(20)}`,
+        verification: { ok: true, entries: 3, signer: `0x${"ab".repeat(20)}` },
+        entries: [],
+      },
+    }),
+  );
+  await page.route(
+    `**/api/coffer/v1/orgs/${orgId}/ai/cfo/forecasts`,
+    async (route) => {
+      forecastRequests += 1;
+      await route.fulfill({
+        status: 201,
+        json: {
+          from: "2026-12-10",
+          days: 7,
+          assets: [
+            {
+              assetId: "mock:celo:usdc",
+              days: [
+                day("2026-12-10", "1000001", "3000000", "-1999999"),
+                ...["11", "12", "13", "14", "15", "16"].map((d) =>
+                  day(`2026-12-${d}`, "0", "0", "0"),
+                ),
+              ],
+              inflowAtomic: "1000001",
+              outflowAtomic: "3000000",
+              netAtomic: "-1999999",
+              undatedOutflowAtomic: "500000",
+            },
+          ],
+          invoiceIds: [invoiceId],
+          billIds: [],
+          logSequence: 3,
+          entryHash: `0x${"cd".repeat(32)}`,
+        },
+      });
+    },
+  );
+
+  await page.goto("/cfo");
+  await expect(page.getByTestId("cfo-log-status")).toHaveText(
+    "CFO log verified: 3 entries, signed by 0xabab…abab.",
+  );
+  await page.getByRole("button", { name: "Run forecast" }).click();
+  expect(forecastRequests).toBe(1);
+  // Integer atomic units must render exactly, including a negative net.
+  const table = page.getByRole("table");
+  await expect(table.getByRole("cell", { name: "1.000001" })).toBeVisible();
+  await expect(table.getByRole("cell", { name: "−1.999999" })).toBeVisible();
+  await expect(table).toContainText("0.5 in bills with no due date");
+});

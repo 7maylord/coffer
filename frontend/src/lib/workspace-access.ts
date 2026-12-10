@@ -117,6 +117,11 @@ export function canManagePayroll(role: OrganizationRole): boolean {
   return role === "OWNER" || role === "FINANCE_ADMIN";
 }
 
+/** ADR-0027: the CFO log export needs audit:read (owner, auditor). */
+export function canReadCfoLog(role: OrganizationRole): boolean {
+  return role === "OWNER" || role === "AUDITOR";
+}
+
 export function canReadOperations(role: OrganizationRole): boolean {
   return role === "OWNER" || role === "FINANCE_ADMIN" || role === "AUDITOR";
 }

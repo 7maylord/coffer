@@ -37,6 +37,10 @@ export type TreasuryPolicyInput =
 export type CfoWorkspace =
   operations["Automation.cfoWorkspace"]["responses"][200]["content"]["application/json"];
 export type CfoProposal = CfoWorkspace["proposals"][number];
+export type CashForecast =
+  operations["Automation.createForecast"]["responses"][201]["content"]["application/json"];
+// The page reads only sequence and kind; the full export is for scripts/verify-cfo-log.ts.
+export type CfoLog = z.infer<typeof cfoLogSchema>;
 export type CfoProposalInput =
   operations["Automation.createCfo"]["requestBody"]["content"]["application/json"];
 export type AgentWorkspace =
@@ -452,6 +456,63 @@ const cfoWorkspaceSchema = z
     externalCallsEnabled: z.boolean(),
     attestationVerification: z.literal("not-requested"),
     proposals: z.array(cfoProposalSchema),
+  })
+  .strict();
+const atomicString = z.string().regex(/^-?\d+$/);
+const hexString = z.string().regex(/^0x[0-9a-fA-F]+$/);
+const cashForecastSchema = z
+  .object({
+    from: z.string(),
+    days: z.number().int(),
+    assets: z.array(
+      z
+        .object({
+          assetId: z.string(),
+          days: z.array(
+            z
+              .object({
+                date: z.string(),
+                inflowAtomic: atomicString,
+                outflowAtomic: atomicString,
+                netAtomic: atomicString,
+              })
+              .strict(),
+          ),
+          inflowAtomic: atomicString,
+          outflowAtomic: atomicString,
+          netAtomic: atomicString,
+          undatedOutflowAtomic: atomicString,
+        })
+        .strict(),
+    ),
+    invoiceIds: z.array(z.string()),
+    billIds: z.array(z.string()),
+    logSequence: z.number().int(),
+    entryHash: hexString,
+  })
+  .strict();
+const cfoLogSchema = z
+  .object({
+    expectedSigner: hexString.nullable(),
+    verification: z.object({
+      ok: z.boolean(),
+      entries: z.number().int().optional(),
+      signer: hexString.nullable().optional(),
+      brokenAt: z.number().int().optional(),
+      reason: z
+        .enum([
+          "SEQUENCE_GAP",
+          "BROKEN_LINK",
+          "HASH_MISMATCH",
+          "BAD_SIGNATURE",
+          "WRONG_SIGNER",
+          "UNSIGNED",
+        ])
+        .optional(),
+    }),
+    entries: z.array(
+      z.object({ sequence: z.number().int(), kind: z.string() }).passthrough(),
+    ),
   })
   .strict();
 const agentSchema = z
@@ -1363,6 +1424,18 @@ export const cofferApi = {
         body: JSON.stringify({ decision, ...(note ? { note } : {}) }),
       },
       true,
+    ),
+  createCashForecast: (organizationId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/ai/cfo/forecasts`,
+      cashForecastSchema,
+      { method: "POST" },
+      true,
+    ),
+  cfoLog: (organizationId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/ai/cfo/log`,
+      cfoLogSchema,
     ),
   agentWorkspace: (organizationId: string) =>
     request(

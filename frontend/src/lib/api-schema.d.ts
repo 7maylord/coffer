@@ -602,6 +602,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/orgs/{orgId}/ai/cfo/forecasts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Compute a 7-day cash forecast and sign it into the CFO log */
+    post: operations["Automation.createForecast"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/orgs/{orgId}/ai/cfo/proposals/{proposalId}": {
     parameters: {
       query?: never;
@@ -628,6 +645,23 @@ export interface paths {
     };
     /** List CFO proposals and truthful provider evidence */
     get: operations["Automation.cfoWorkspace"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/ai/cfo/log": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Export the signed, hash-chained CFO decision log (ADR-0027) */
+    get: operations["Automation.cfoLog"];
     put?: never;
     post?: never;
     delete?: never;
@@ -1018,7 +1052,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Payees and their pinning status */
+    /** Payees, their pinning status and open sanctions findings */
     get: operations["Vault.payees"];
     put?: never;
     post?: never;
@@ -3419,6 +3453,49 @@ export interface operations {
       };
     };
   };
+  "Automation.createForecast": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: date */
+            from: string;
+            days: number;
+            assets: {
+              assetId: string;
+              days: {
+                /** Format: date */
+                date: string;
+                inflowAtomic: string;
+                outflowAtomic: string;
+                netAtomic: string;
+              }[];
+              inflowAtomic: string;
+              outflowAtomic: string;
+              netAtomic: string;
+              undatedOutflowAtomic: string;
+            }[];
+            invoiceIds: string[];
+            billIds: string[];
+            logSequence: number;
+            entryHash: string;
+          };
+        };
+      };
+    };
+  };
   "Automation.getCfo": {
     parameters: {
       query?: never;
@@ -3530,6 +3607,56 @@ export interface operations {
               decisionNote: string | null;
               /** Format: date-time */
               decidedAt: string | null;
+              /** Format: date-time */
+              createdAt: string;
+            }[];
+          };
+        };
+      };
+    };
+  };
+  "Automation.cfoLog": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            expectedSigner: string | null;
+            verification: {
+              ok: boolean;
+              entries?: number;
+              signer?: string | null;
+              brokenAt?: number;
+              /** @enum {string} */
+              reason?:
+                | "SEQUENCE_GAP"
+                | "BROKEN_LINK"
+                | "HASH_MISMATCH"
+                | "BAD_SIGNATURE"
+                | "WRONG_SIGNER"
+                | "UNSIGNED";
+            };
+            entries: {
+              /** Format: uuid */
+              organizationId: string;
+              sequence: number;
+              /** @enum {string} */
+              kind: "PROPOSAL" | "DECISION" | "AGENT_DECISION" | "FORECAST";
+              entityId: string;
+              payload: Record<string, never>;
+              prevHash: string;
+              entryHash: string;
+              signature: string | null;
+              signer: string | null;
               /** Format: date-time */
               createdAt: string;
             }[];
