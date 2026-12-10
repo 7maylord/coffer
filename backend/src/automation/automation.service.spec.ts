@@ -1,3 +1,6 @@
+import type { LocalAccount } from 'viem';
+import { privateKeyToAccount } from 'viem/accounts';
+import { GENESIS_HASH, sealEntry } from './cfo-log.js';
 import { createHash } from 'node:crypto';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { vi } from 'vitest';
@@ -125,6 +128,7 @@ function fixture(
     inference?: CfoInferenceAdapter;
     vendor?: MockVendorAdapter;
     agentExecution?: boolean;
+    cfoLogKey?: string;
   } = {},
 ) {
   const automationStore = options.store ?? store();
@@ -152,10 +156,54 @@ function fixture(
     new AssetRegistry(),
     parseEnvironment({
       FEATURE_AGENT_EXECUTION: options.agentExecution ? 'true' : 'false',
+      CFO_LOG_SIGNING_KEY: options.cfoLogKey,
     }),
   );
   return { service, store: automationStore, ledger, policies };
 }
+
+describe('AutomationService CFO log export (ADR-0027)', () => {
+  const key = `0x${'3'.repeat(64)}` as const;
+  const entries = (signer: LocalAccount | null) =>
+    sealEntry(
+      {
+        organizationId: invoiceId,
+        sequence: 1,
+        kind: 'FORECAST',
+        entityId: 'f',
+        payload: {},
+        prevHash: GENESIS_HASH,
+        createdAt: new Date('2026-12-10T00:00:00Z'),
+      },
+      signer,
+    ).then((entry) => [entry]);
+
+  // Someone with database access could insert a row without the key; that must not read as verified.
+  it('fails an unsigned or foreign-signed row once a signing key is configured', async () => {
+    for (const signer of [null, privateKeyToAccount(`0x${'4'.repeat(64)}`)]) {
+      const test = fixture({
+        cfoLogKey: key,
+        store: store({
+          cfoLog: vi.fn().mockResolvedValue(await entries(signer)),
+        }),
+      });
+      const result = await test.service.cfoLog(invoiceId);
+      expect(result.verification.ok).toBe(false);
+    }
+  });
+
+  it('verifies rows signed by the configured key and names it for outside replay', async () => {
+    const own = privateKeyToAccount(key);
+    const test = fixture({
+      cfoLogKey: key,
+      store: store({ cfoLog: vi.fn().mockResolvedValue(await entries(own)) }),
+    });
+    await expect(test.service.cfoLog(invoiceId)).resolves.toMatchObject({
+      expectedSigner: own.address,
+      verification: { ok: true, entries: 1, signer: own.address },
+    });
+  });
+});
 
 describe('AutomationService CFO proposals', () => {
   it('lists scoped proposals with truthful provider and attestation capability state', async () => {

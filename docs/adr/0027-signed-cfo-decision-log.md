@@ -45,8 +45,14 @@ outside the database can check them.
 ## Consequences
 
 - Changing, dropping or reordering an exported entry is detected at its
-  sequence; a different signer is detected when the verifier is given the
-  expected address.
+  sequence. The export names the configured signer and is verified against it,
+  so an unsigned or foreign-signed row fails; outsiders pass that address to
+  the script.
+- Cutting entries off the end is **not** detectable from the log alone. An
+  outsider must compare the last `entryHash` with one they saw earlier until
+  the log head is anchored on chain.
+- One key per deployment: rotating `CFO_LOG_SIGNING_KEY` makes older entries
+  fail verification until a signer history is added.
 - The chain proves what Coffer recorded and when it was signed, not that the
   model's output is correct or private (ADR-0023 still holds).
 - Someone holding the signing key and database superuser rights can rewrite the

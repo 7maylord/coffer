@@ -24,7 +24,7 @@ import {
   MOCK_VENDOR_ID,
   MOCK_VENDOR_RECIPIENT_COMMITMENT,
 } from './mock-vendor.adapter.js';
-import { verifyCfoLog } from './cfo-log.js';
+import { cfoLogSigner, verifyCfoLog } from './cfo-log.js';
 import { forecastCash } from './cash-forecast.js';
 
 const atomic = z.string().regex(/^[1-9][0-9]{0,77}$/);
@@ -221,7 +221,15 @@ export class AutomationService {
   /** ADR-0027: the export an outsider replays with scripts/verify-cfo-log.ts. */
   async cfoLog(organizationId: string) {
     const entries = await this.store.cfoLog(organizationId);
-    return { verification: await verifyCfoLog(entries), entries };
+    // Pinned to the configured key: an unsigned or foreign-signed row is a failure, not "ok".
+    // ponytail: one key per deployment; rotating it needs a signer history before old entries verify.
+    const expectedSigner =
+      cfoLogSigner(this.environment.CFO_LOG_SIGNING_KEY)?.address ?? null;
+    return {
+      expectedSigner,
+      verification: await verifyCfoLog(entries, expectedSigner ?? undefined),
+      entries,
+    };
   }
 
   async decideCfoProposal(

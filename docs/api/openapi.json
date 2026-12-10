@@ -5418,10 +5418,18 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": [
+                    "expectedSigner",
                     "verification",
                     "entries"
                   ],
                   "properties": {
+                    "expectedSigner": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "pattern": "^0x[0-9a-fA-F]+$"
+                    },
                     "verification": {
                       "type": "object",
                       "required": [

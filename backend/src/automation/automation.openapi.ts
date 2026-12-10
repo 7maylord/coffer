@@ -212,8 +212,9 @@ export const cashForecastSchema: SchemaObject = {
 export const cfoLogSchema: SchemaObject = {
   type: 'object',
   additionalProperties: false,
-  required: ['verification', 'entries'],
+  required: ['expectedSigner', 'verification', 'entries'],
   properties: {
+    expectedSigner: { ...hex, nullable: true },
     verification: {
       type: 'object',
       required: ['ok'],
