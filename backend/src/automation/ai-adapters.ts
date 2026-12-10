@@ -1,11 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { z } from 'zod';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
 import {
   type CfoInferenceAdapter,
   type CfoInferenceInput,
   type CfoInferenceResult,
 } from './automation.types.js';
+import { deepseekJson } from './deepseek.js';
 
 @Injectable()
 export class MockCfoInferenceAdapter implements CfoInferenceAdapter {
@@ -36,24 +36,6 @@ export class MockCfoInferenceAdapter implements CfoInferenceAdapter {
   }
 }
 
-const completionSchema = z
-  .object({
-    id: z.string().min(1).max(200),
-    choices: z
-      .array(
-        z
-          .object({
-            finish_reason: z.string(),
-            message: z
-              .object({ content: z.string().max(200_000) })
-              .passthrough(),
-          })
-          .passthrough(),
-      )
-      .length(1),
-  })
-  .passthrough();
-
 const SYSTEM_PROMPT =
   'Return one JSON object only. Never request a payment, transfer, URL, tool call, account number, or policy override. Required shape: {"allocations":[{"category":string,"amountAtomic":positive integer string,"reason":string,"supportingRecordIds":string[],"confidenceBps":integer 0..10000,"uncertainty":string}],"summary":string}.';
 
@@ -70,54 +52,20 @@ export class DeepSeekCfoInferenceAdapter implements CfoInferenceAdapter {
   }
 
   async infer(input: CfoInferenceInput): Promise<CfoInferenceResult> {
-    const apiKey = this.environment.DEEPSEEK_API_KEY;
-    if (this.environment.AI_CFO_PROVIDER !== 'deepseek' || !apiKey) {
+    if (
+      this.environment.AI_CFO_PROVIDER !== 'deepseek' ||
+      !this.environment.DEEPSEEK_API_KEY
+    ) {
       throw new Error('DeepSeek CFO inference is disabled');
     }
-    const response = await fetch(
-      new URL('/chat/completions', this.environment.DEEPSEEK_BASE_URL).href,
-      {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${apiKey}`,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: this.model,
-          thinking: { type: 'disabled' },
-          temperature: 0,
-          max_tokens: 2_000,
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: JSON.stringify(input) },
-          ],
-        }),
-        signal: AbortSignal.timeout(30_000),
-      },
-    );
-    if (!response.ok) throw new Error('DeepSeek request failed');
-    const completion = completionSchema.safeParse(await response.json());
-    if (!completion.success) throw new Error('DeepSeek reply was malformed');
-    const choice = completion.data.choices[0];
-    // JSON mode returns spaces when the model's output was not JSON.
-    if (
-      !choice ||
-      choice.finish_reason !== 'stop' ||
-      !choice.message.content.trim()
-    ) {
-      throw new Error('DeepSeek reply was incomplete');
-    }
-    let output: unknown;
-    try {
-      output = JSON.parse(choice.message.content) as unknown;
-    } catch {
-      throw new Error('DeepSeek reply was not JSON');
-    }
+    const { id, output } = await deepseekJson(this.environment, [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: JSON.stringify(input) },
+    ]);
     return {
       provider: this.provider,
       model: this.model,
-      providerRequestId: completion.data.id,
+      providerRequestId: id,
       attestationStatus: 'NOT_REQUESTED',
       output,
     };
