@@ -56,6 +56,8 @@ const envSchema = z
     LIVE_TRANSFERS_ENABLED: featureFlag,
     FEATURE_AGENT_EXECUTION: featureFlag,
     AI_CFO_PROVIDER: z.enum(['mock', 'deepseek']).default('mock'),
+    // ADR-0028: who reads bill photos. Real bills only reach DeepSeek when this says so.
+    AI_BILL_READER: z.enum(['mock', 'deepseek']).default('mock'),
     FEATURE_PAYROLL_BATCH_PAYOUT: featureFlag,
     FEATURE_MULTI_TENANT_BILLING: disabled,
     CELO_VAULT_ENABLED: featureFlag,
@@ -254,6 +256,17 @@ const envSchema = z
         code: 'custom',
         path: ['AI_CFO_PROVIDER'],
         message: 'DeepSeek CFO requires a server API key',
+      });
+    }
+    if (
+      value.AI_BILL_READER === 'deepseek' &&
+      (!value.DEEPSEEK_API_KEY || !value.CFO_LOG_SIGNING_KEY)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['AI_BILL_READER'],
+        message:
+          'DeepSeek bill reading requires DEEPSEEK_API_KEY and CFO_LOG_SIGNING_KEY',
       });
     }
     if (value.AI_CFO_PROVIDER === 'deepseek' && !value.CFO_LOG_SIGNING_KEY) {

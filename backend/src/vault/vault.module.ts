@@ -1,3 +1,8 @@
+import {
+  BILL_READER,
+  DeepSeekBillReader,
+  MockBillReader,
+} from './bill-intake.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
 import { ConfigModule } from '../config/config.module.js';
@@ -33,6 +38,14 @@ import { VAULT_STORE } from './vault.types.js';
   ],
   controllers: [VaultController, PublicVaultInvoiceController],
   providers: [
+    {
+      provide: BILL_READER,
+      inject: [APP_ENVIRONMENT],
+      useFactory: (env: AppEnvironment) =>
+        env.AI_BILL_READER === 'deepseek'
+          ? new DeepSeekBillReader(env)
+          : new MockBillReader(),
+    },
     PrismaVaultStore,
     { provide: VAULT_STORE, useExisting: PrismaVaultStore },
     {

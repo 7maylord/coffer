@@ -1241,6 +1241,7 @@ enum CfoLogKind {
   DECISION
   AGENT_DECISION
   FORECAST
+  BILL_INTAKE
 }
 
 /// ADR-0027: signed, hash-chained AI CFO decision log. Append-only (trigger).

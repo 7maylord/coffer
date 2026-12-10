@@ -144,6 +144,14 @@ describe('environment safety', () => {
     expect(() => parseEnvironment({ AI_CFO_PROVIDER: 'deepseek' })).toThrow(
       'Invalid configuration: AI_CFO_PROVIDER',
     );
+    // ADR-0028: bill photos go to DeepSeek only when explicitly chosen, and readings are signed.
+    expect(parseEnvironment({})).toMatchObject({ AI_BILL_READER: 'mock' });
+    expect(() =>
+      parseEnvironment({
+        AI_BILL_READER: 'deepseek',
+        DEEPSEEK_API_KEY: 'server-only-test-key',
+      }),
+    ).toThrow('AI_BILL_READER');
     // ADR-0027: real model output is never logged unsigned.
     expect(() =>
       parseEnvironment({

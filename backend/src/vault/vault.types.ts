@@ -1,3 +1,4 @@
+import type { IntakeContext } from './bill-intake.js';
 import type { Address } from './vault-chain.js';
 import type { PayeeStatus } from './bill-routing.js';
 
@@ -126,6 +127,17 @@ export interface VaultStore {
   /** Moves the cash-sync cursor forward only. */
   setCashSyncedBlock(organizationId: string, block: bigint): Promise<void>;
   payees(organizationId: string): Promise<PayeeRecord[]>;
+  /** ADR-0028: this business's records for the bill-intake checks. Reads only. */
+  intakeContext(
+    organizationId: string,
+    vendorName: string,
+    documentSha256: string,
+  ): Promise<IntakeContext & { vendorRef: string | null }>;
+  /** ADR-0028: records one bill reading in the CFO log (ADR-0027). */
+  logBillIntake(
+    organizationId: string,
+    payload: unknown,
+  ): Promise<{ sequence: number; entryHash: string }>;
   bills(organizationId: string): Promise<BillRecord[]>;
   bill(organizationId: string, billId: string): Promise<BillRecord | null>;
   payee(organizationId: string, payeeId: string): Promise<PayeeRecord | null>;

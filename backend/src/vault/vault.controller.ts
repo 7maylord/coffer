@@ -9,9 +9,14 @@ import {
   Param,
   Post,
   Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
+  ApiBody,
+  ApiConsumes,
   ApiCookieAuth,
   ApiHeader,
   ApiOperation,
@@ -163,6 +168,38 @@ export class VaultController {
         ...input,
         dueAt: input.dueAt ?? null,
       },
+    );
+  }
+
+  @Post('bills/intake')
+  @RequireOrganizationPermission('bill:write')
+  @ApiHeader(csrfHeader)
+  @ApiParam({ name: 'orgId', type: String })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['image'],
+      properties: { image: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiOperation({
+    summary:
+      'Read a bill photo into an unverified, checked proposal; books nothing (ADR-0028)',
+  })
+  // ADR-0028: one image, at most 4 MB, held in memory only and never stored.
+  @UseInterceptors(
+    FileInterceptor('image', { limits: { fileSize: 4 * 1024 * 1024, files: 1 } }),
+  )
+  readBill(
+    @Req() request: AuthenticatedRequest,
+    @Param('orgId') organizationId: string,
+    @UploadedFile() file: { buffer: Buffer; mimetype: string } | undefined,
+  ) {
+    return this.vaults.readBill(
+      parse(uuid, organizationId),
+      requestPrincipal(request).userId,
+      file,
     );
   }
 

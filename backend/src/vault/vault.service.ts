@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
+  UnprocessableEntityException,
+  UnsupportedMediaTypeException,
   ConflictException,
   ForbiddenException,
   Inject,
@@ -15,6 +17,15 @@ import { canonicalJson } from '../policy/policy-engine.js';
 import { commitment } from '../policy/proposal-digest.js';
 import { AssetRegistry } from '../treasury/asset-registry.js';
 import { AGENT_SIGNER, type AgentSigner } from './agent-keys.js';
+import {
+  BILL_READER,
+  billImageTypes,
+  extractionSchema,
+  intakeFlags,
+  type BillImageType,
+  type BillReader,
+} from './bill-intake.js';
+import { parseDisplayAmount } from '../treasury/money.js';
 import { VAULT_CHAIN, type Address, type VaultChain } from './vault-chain.js';
 import {
   VAULT_STORE,
@@ -122,7 +133,93 @@ export class VaultService {
     @Optional()
     @Inject(AGENT_SIGNER)
     private readonly signer: AgentSigner | null = null,
+    @Optional()
+    @Inject(BILL_READER)
+    private readonly reader: BillReader | null = null,
   ) {}
+
+  /**
+   * ADR-0028: reads a bill photo into a checked proposal. Books nothing: a person submits the
+   * pre-filled form through createBill, where payee pinning and screening still apply.
+   */
+  async readBill(
+    organizationId: string,
+    actorUserId: string,
+    file: { buffer: Buffer; mimetype: string } | undefined,
+    now = new Date(),
+  ) {
+    if (!file?.buffer.length)
+      throw new BadRequestException('Attach one bill image');
+    if (!billImageTypes.includes(file.mimetype as BillImageType))
+      throw new UnsupportedMediaTypeException(
+        'Use a JPEG, PNG, GIF or WebP image',
+      );
+    if (!this.reader)
+      throw new ServiceUnavailableException('Bill reading is not configured');
+    const binding = await this.store.binding(organizationId);
+    if (!binding)
+      throw new ConflictException('Bind a vault before adding bills');
+    const documentSha256 = createHash('sha256')
+      .update(file.buffer)
+      .digest('hex');
+    let reading: Awaited<ReturnType<BillReader['read']>>;
+    try {
+      reading = await this.reader.read(
+        file.buffer,
+        file.mimetype as BillImageType,
+      );
+    } catch {
+      throw new ServiceUnavailableException('The bill reader did not answer');
+    }
+    const parsed = extractionSchema.safeParse(reading.output);
+    if (!parsed.success)
+      throw new UnprocessableEntityException(
+        'The bill could not be read reliably',
+      );
+    const asset = this.chain
+      ? await this.ensureAsset()
+      : this.assets.require(binding.assetId);
+    let amountAtomic: bigint;
+    try {
+      amountAtomic = parseDisplayAmount(parsed.data.amount, asset.decimals);
+    } catch {
+      throw new UnprocessableEntityException('The bill amount is not exact');
+    }
+    if (amountAtomic <= 0n || amountAtomic > UINT96_MAX)
+      throw new UnprocessableEntityException('The bill amount is out of range');
+    const context = await this.store.intakeContext(
+      organizationId,
+      parsed.data.vendorName,
+      documentSha256,
+    );
+    const proposal = {
+      documentSha256,
+      extracted: {
+        // A known vendor keeps its exact name, so booking finds its pinned payee.
+        vendorRef: context.vendorRef ?? parsed.data.vendorName,
+        payeeAddress: parsed.data.payeeAddress?.toLowerCase() ?? null,
+        amountAtomic: amountAtomic.toString(),
+        dueAt: parsed.data.dueDate
+          ? `${parsed.data.dueDate}T00:00:00.000Z`
+          : null,
+        invoiceNumber: parsed.data.invoiceNumber,
+      },
+      flags: intakeFlags(
+        { payeeAddress: parsed.data.payeeAddress, amountAtomic },
+        context,
+        now,
+      ),
+      provider: this.reader.provider,
+      model: this.reader.model,
+      attestationStatus: 'NOT_REQUESTED' as const,
+    };
+    const entry = await this.store.logBillIntake(organizationId, {
+      ...proposal,
+      providerRequestId: reading.id ?? null,
+      requestedBy: actorUserId,
+    });
+    return { ...proposal, logSequence: entry.sequence };
+  }
 
   /** What the owner's browser needs to create and bind a vault. */
   async overview(organizationId: string) {

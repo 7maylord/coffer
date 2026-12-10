@@ -258,7 +258,13 @@ export const cfoLogSchema: SchemaObject = {
           sequence: { type: 'integer', minimum: 1 },
           kind: {
             type: 'string',
-            enum: ['PROPOSAL', 'DECISION', 'AGENT_DECISION', 'FORECAST'],
+            enum: [
+              'PROPOSAL',
+              'DECISION',
+              'AGENT_DECISION',
+              'FORECAST',
+              'BILL_INTAKE',
+            ],
           },
           entityId: { type: 'string' },
           payload: { type: 'object' },

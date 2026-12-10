@@ -5497,7 +5497,8 @@
                               "PROPOSAL",
                               "DECISION",
                               "AGENT_DECISION",
-                              "FORECAST"
+                              "FORECAST",
+                              "BILL_INTAKE"
                             ]
                           },
                           "entityId": {
@@ -9004,6 +9005,62 @@
           }
         ],
         "summary": "Add a vendor bill; a changed payee address is held for the owner",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/v1/orgs/{orgId}/vault/bills/intake": {
+      "post": {
+        "operationId": "Vault.readBill",
+        "parameters": [
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "image"
+                ],
+                "properties": {
+                  "image": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Read a bill photo into an unverified, checked proposal; books nothing (ADR-0028)",
         "tags": [
           "vault"
         ]

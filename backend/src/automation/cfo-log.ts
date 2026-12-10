@@ -8,7 +8,8 @@ export type CfoLogKind =
   | 'PROPOSAL'
   | 'DECISION'
   | 'AGENT_DECISION'
-  | 'FORECAST';
+  | 'FORECAST'
+  | 'BILL_INTAKE';
 
 export const cfoLogSigner = (key: string | undefined): LocalAccount | null =>
   key ? privateKeyToAccount(key as Hex) : null;

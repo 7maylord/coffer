@@ -13,6 +13,7 @@ import {
 } from '@prisma/client';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
 import { classifyIntake } from './bill-routing.js';
+import { appendCfoLog, cfoLogSigner } from '../automation/cfo-log.js';
 import type { Address } from './vault-chain.js';
 import {
   ADVANCE_TOPIC,
@@ -33,12 +34,66 @@ type Tx = Prisma.TransactionClient;
 export class PrismaVaultStore implements VaultStore, OnModuleDestroy {
   private readonly prisma: PrismaClient;
 
-  constructor(@Inject(APP_ENVIRONMENT) environment: AppEnvironment) {
+  constructor(
+    @Inject(APP_ENVIRONMENT) private readonly environment: AppEnvironment,
+  ) {
     this.prisma = new PrismaClient({
       datasourceUrl: environment.DATABASE_URL,
       log: [],
       errorFormat: 'minimal',
     });
+  }
+
+  async intakeContext(
+    organizationId: string,
+    vendorName: string,
+    documentSha256: string,
+  ) {
+    const [duplicate, payee] = await Promise.all([
+      this.prisma.vendorBill.findFirst({
+        where: { organizationId, documentSha256 },
+        select: { id: true },
+      }),
+      this.prisma.payee.findFirst({
+        where: {
+          organizationId,
+          vendorRef: { equals: vendorName.trim(), mode: 'insensitive' },
+        },
+        select: { id: true, vendorRef: true, address: true },
+      }),
+    ]);
+    const recent = payee
+      ? await this.prisma.vendorBill.findMany({
+          where: {
+            organizationId,
+            payeeId: payee.id,
+            status: { not: 'CANCELLED' },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 10,
+          select: { amountAtomic: true, createdAt: true },
+        })
+      : [];
+    return {
+      duplicateDocument: duplicate !== null,
+      payee: payee && { address: payee.address },
+      vendorRef: payee?.vendorRef ?? null,
+      recent: recent.map((row) => ({
+        amountAtomic: BigInt(row.amountAtomic.toFixed(0)),
+        createdAt: row.createdAt,
+      })),
+    };
+  }
+
+  logBillIntake(organizationId: string, payload: unknown) {
+    return this.prisma.$transaction((tx) =>
+      appendCfoLog(tx, cfoLogSigner(this.environment.CFO_LOG_SIGNING_KEY), {
+        organizationId,
+        kind: 'BILL_INTAKE',
+        entityId: (payload as { documentSha256: string }).documentSha256,
+        payload,
+      }),
+    );
   }
 
   async binding(organizationId: string) {
