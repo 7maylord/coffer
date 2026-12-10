@@ -148,6 +148,66 @@ export const cfoWorkspaceSchema: SchemaObject = {
 
 const hex = { type: 'string', pattern: '^0x[0-9a-fA-F]+$' } as const;
 
+const atomic = { type: 'string', pattern: '^-?[0-9]+$' } as const;
+
+export const cashForecastSchema: SchemaObject = {
+  type: 'object',
+  additionalProperties: false,
+  required: [
+    'from',
+    'days',
+    'assets',
+    'invoiceIds',
+    'billIds',
+    'logSequence',
+    'entryHash',
+  ],
+  properties: {
+    from: { type: 'string', format: 'date' },
+    days: { type: 'integer' },
+    assets: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: [
+          'assetId',
+          'days',
+          'inflowAtomic',
+          'outflowAtomic',
+          'netAtomic',
+          'undatedOutflowAtomic',
+        ],
+        properties: {
+          assetId: { type: 'string' },
+          days: {
+            type: 'array',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['date', 'inflowAtomic', 'outflowAtomic', 'netAtomic'],
+              properties: {
+                date: { type: 'string', format: 'date' },
+                inflowAtomic: atomic,
+                outflowAtomic: atomic,
+                netAtomic: atomic,
+              },
+            },
+          },
+          inflowAtomic: atomic,
+          outflowAtomic: atomic,
+          netAtomic: atomic,
+          undatedOutflowAtomic: atomic,
+        },
+      },
+    },
+    invoiceIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+    billIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+    logSequence: { type: 'integer', minimum: 1 },
+    entryHash: hex,
+  },
+};
+
 /** ADR-0027 export: replay it with backend/scripts/verify-cfo-log.ts. */
 export const cfoLogSchema: SchemaObject = {
   type: 'object',

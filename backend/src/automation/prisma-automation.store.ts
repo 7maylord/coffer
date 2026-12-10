@@ -5,7 +5,7 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { LocalAccount } from 'viem';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
 import {
@@ -174,6 +174,50 @@ export class PrismaAutomationStore implements AutomationStore, OnModuleDestroy {
     return rows.map(
       ({ id: _id, ...row }) =>
         ({ ...row, kind: row.kind as CfoLogKind }) as CfoLogEntryData,
+    );
+  }
+
+  async forecastItems(organizationId: string) {
+    const [invoices, bills] = await Promise.all([
+      this.prisma.invoice.findMany({
+        where: { organizationId, status: 'ISSUED' },
+        select: {
+          id: true,
+          currency: true,
+          totalAmountAtomic: true,
+          dueDate: true,
+        },
+      }),
+      // UNKNOWN may already have been sent; it stays an outflow until it resolves.
+      this.prisma.vendorBill.findMany({
+        where: { organizationId, status: { notIn: ['PAID', 'CANCELLED'] } },
+        select: { id: true, assetId: true, amountAtomic: true, dueAt: true },
+      }),
+    ]);
+    return {
+      invoices: invoices.map((row) => ({
+        id: row.id,
+        assetId: row.currency,
+        amountAtomic: BigInt(row.totalAmountAtomic.toFixed(0)),
+        dueAt: row.dueDate,
+      })),
+      bills: bills.map((row) => ({
+        id: row.id,
+        assetId: row.assetId,
+        amountAtomic: BigInt(row.amountAtomic.toFixed(0)),
+        dueAt: row.dueAt,
+      })),
+    };
+  }
+
+  logForecast(input: Parameters<AutomationStore['logForecast']>[0]) {
+    return this.prisma.$transaction((tx) =>
+      appendCfoLog(tx, this.logSigner, {
+        organizationId: input.organizationId,
+        kind: 'FORECAST',
+        entityId: randomUUID(),
+        payload: { ...input.forecast, requestedBy: input.actorUserId },
+      }),
     );
   }
 

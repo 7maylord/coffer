@@ -1,3 +1,5 @@
+import { forecastCash } from '../src/automation/cash-forecast.js';
+import { verifyCfoLog } from '../src/automation/cfo-log.js';
 import {
   LedgerAccountType,
   LedgerNormalSide,
@@ -193,6 +195,38 @@ describeDatabase('automation persistence invariants', () => {
       status: 'FAILED',
       errorCode: 'PROVIDER_UNAVAILABLE',
       responseDigest: null,
+    });
+  });
+
+  // A draft is not money anyone owes yet, and another business's invoice is never ours.
+  it("forecasts only this business's issued invoices and logs the forecast", async () => {
+    await expect(store.forecastItems(organizationId)).resolves.toEqual({
+      invoices: [],
+      bills: [],
+    });
+    await prisma.invoice.update({
+      where: { id: invoiceId },
+      data: { status: 'ISSUED' },
+    });
+    const items = await store.forecastItems(organizationId);
+    expect(items.invoices).toEqual([
+      expect.objectContaining({ id: invoiceId, amountAtomic: 1_000_000n }),
+    ]);
+    await expect(store.forecastItems(otherOrganizationId)).resolves.toEqual({
+      invoices: [],
+      bills: [],
+    });
+    const forecast = forecastCash(new Date(), items.invoices, items.bills);
+    const entry = await store.logForecast({
+      organizationId,
+      actorUserId: userId,
+      forecast,
+    });
+    expect(entry.kind).toBe('FORECAST');
+    expect(
+      await verifyCfoLog(await store.cfoLog(organizationId)),
+    ).toMatchObject({
+      ok: true,
     });
   });
 

@@ -40,6 +40,7 @@ import {
   cfoProposalSchema,
   cfoWorkspaceSchema,
   cfoLogSchema,
+  cashForecastSchema,
   financialProposalSchema,
   offerSchema,
   policySchema,
@@ -233,6 +234,25 @@ export class AutomationController {
         organizationId,
         requestPrincipal(request).userId,
         cfoRequestSchema.parse(body),
+      ),
+    );
+  }
+
+  @Post('ai/cfo/forecasts')
+  @RequireOrganizationPermission('ai:cfo:create')
+  @ApiHeader(csrfHeader)
+  @ApiOperation({
+    summary: 'Compute a 7-day cash forecast and sign it into the CFO log',
+  })
+  @ApiResponse({ status: 201, schema: cashForecastSchema })
+  createForecast(
+    @Req() request: AuthenticatedRequest,
+    @Param('orgId') organizationId: string,
+  ) {
+    return this.execute(() =>
+      this.automation.createForecast(
+        organizationId,
+        requestPrincipal(request).userId,
       ),
     );
   }

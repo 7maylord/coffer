@@ -1,3 +1,4 @@
+import type { CashForecast, ForecastItem } from './cash-forecast.js';
 import type { CfoLogEntryData } from './cfo-log.js';
 
 export const AUTOMATION_STORE = Symbol('AUTOMATION_STORE');
@@ -210,6 +211,15 @@ export interface AutomationStore {
   ): Promise<CfoProposalView | null>;
   cfoProposals(organizationId: string): Promise<CfoProposalView[]>;
   cfoLog(organizationId: string): Promise<CfoLogEntryData[]>;
+  /** Unpaid issued invoices and unpaid vendor bills of one business. */
+  forecastItems(
+    organizationId: string,
+  ): Promise<{ invoices: ForecastItem[]; bills: ForecastItem[] }>;
+  logForecast(input: {
+    organizationId: string;
+    actorUserId: string;
+    forecast: CashForecast;
+  }): Promise<CfoLogEntryData>;
   decideCfoProposal(input: {
     organizationId: string;
     proposalId: string;

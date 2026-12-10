@@ -25,6 +25,7 @@ import {
   MOCK_VENDOR_RECIPIENT_COMMITMENT,
 } from './mock-vendor.adapter.js';
 import { verifyCfoLog } from './cfo-log.js';
+import { forecastCash } from './cash-forecast.js';
 
 const atomic = z.string().regex(/^[1-9][0-9]{0,77}$/);
 const category = z
@@ -194,6 +195,26 @@ export class AutomationService {
       externalCallsEnabled: this.environment.AI_CFO_PROVIDER !== 'mock',
       attestationVerification: 'not-requested' as const,
       proposals: await this.store.cfoProposals(organizationId),
+    };
+  }
+
+  /** ADR-0027: deterministic 7-day forecast, logged and signed like a CFO decision. */
+  async createForecast(
+    organizationId: string,
+    actorUserId: string,
+    now = new Date(),
+  ) {
+    const { invoices, bills } = await this.store.forecastItems(organizationId);
+    const forecast = forecastCash(now, invoices, bills);
+    const entry = await this.store.logForecast({
+      organizationId,
+      actorUserId,
+      forecast,
+    });
+    return {
+      ...forecast,
+      logSequence: entry.sequence,
+      entryHash: entry.entryHash,
     };
   }
 

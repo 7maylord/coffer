@@ -4877,6 +4877,150 @@
         ]
       }
     },
+    "/v1/orgs/{orgId}/ai/cfo/forecasts": {
+      "post": {
+        "operationId": "Automation.createForecast",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "from",
+                    "days",
+                    "assets",
+                    "invoiceIds",
+                    "billIds",
+                    "logSequence",
+                    "entryHash"
+                  ],
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "days": {
+                      "type": "integer"
+                    },
+                    "assets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "assetId",
+                          "days",
+                          "inflowAtomic",
+                          "outflowAtomic",
+                          "netAtomic",
+                          "undatedOutflowAtomic"
+                        ],
+                        "properties": {
+                          "assetId": {
+                            "type": "string"
+                          },
+                          "days": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "date",
+                                "inflowAtomic",
+                                "outflowAtomic",
+                                "netAtomic"
+                              ],
+                              "properties": {
+                                "date": {
+                                  "type": "string",
+                                  "format": "date"
+                                },
+                                "inflowAtomic": {
+                                  "type": "string",
+                                  "pattern": "^-?[0-9]+$"
+                                },
+                                "outflowAtomic": {
+                                  "type": "string",
+                                  "pattern": "^-?[0-9]+$"
+                                },
+                                "netAtomic": {
+                                  "type": "string",
+                                  "pattern": "^-?[0-9]+$"
+                                }
+                              }
+                            }
+                          },
+                          "inflowAtomic": {
+                            "type": "string",
+                            "pattern": "^-?[0-9]+$"
+                          },
+                          "outflowAtomic": {
+                            "type": "string",
+                            "pattern": "^-?[0-9]+$"
+                          },
+                          "netAtomic": {
+                            "type": "string",
+                            "pattern": "^-?[0-9]+$"
+                          },
+                          "undatedOutflowAtomic": {
+                            "type": "string",
+                            "pattern": "^-?[0-9]+$"
+                          }
+                        }
+                      }
+                    },
+                    "invoiceIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "billIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "logSequence": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "entryHash": {
+                      "type": "string",
+                      "pattern": "^0x[0-9a-fA-F]+$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "coffer_session": []
+          }
+        ],
+        "summary": "Compute a 7-day cash forecast and sign it into the CFO log",
+        "tags": [
+          "automation"
+        ]
+      }
+    },
     "/v1/orgs/{orgId}/ai/cfo/proposals/{proposalId}": {
       "get": {
         "operationId": "Automation.getCfo",
