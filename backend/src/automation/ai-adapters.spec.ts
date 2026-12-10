@@ -21,6 +21,7 @@ const environment = () =>
   parseEnvironment({
     AI_CFO_PROVIDER: 'deepseek',
     DEEPSEEK_API_KEY: 'server-only-test-key',
+    CFO_LOG_SIGNING_KEY: `0x${'1'.repeat(64)}`,
   });
 
 function reply(

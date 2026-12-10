@@ -459,6 +459,7 @@ describe('durable settlement', () => {
       DATABASE_URL: environment.DATABASE_URL,
       AI_CFO_PROVIDER: 'deepseek',
       DEEPSEEK_API_KEY: 'integration-only-key',
+      CFO_LOG_SIGNING_KEY: `0x${'2'.repeat(64)}`,
     });
     const sourceRun = await prisma.financeAgentRun.findUniqueOrThrow({
       where: { id: financeAgentRunId },

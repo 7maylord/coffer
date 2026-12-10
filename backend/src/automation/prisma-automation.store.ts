@@ -5,7 +5,15 @@ import {
   Prisma,
   PrismaClient,
 } from '@prisma/client';
+import { createHash } from 'node:crypto';
+import type { LocalAccount } from 'viem';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
+import {
+  appendCfoLog,
+  cfoLogSigner,
+  type CfoLogEntryData,
+  type CfoLogKind,
+} from './cfo-log.js';
 import {
   AutomationError,
   type AutomationStore,
@@ -20,6 +28,7 @@ import {
 @Injectable()
 export class PrismaAutomationStore implements AutomationStore, OnModuleDestroy {
   private readonly prisma: PrismaClient;
+  private readonly logSigner: LocalAccount | null;
 
   constructor(@Inject(APP_ENVIRONMENT) environment: AppEnvironment) {
     this.prisma = new PrismaClient({
@@ -27,6 +36,7 @@ export class PrismaAutomationStore implements AutomationStore, OnModuleDestroy {
       log: [],
       errorFormat: 'minimal',
     });
+    this.logSigner = cfoLogSigner(environment.CFO_LOG_SIGNING_KEY);
   }
 
   async scopedInvoiceRecords(organizationId: string, recordIds: string[]) {
@@ -118,6 +128,23 @@ export class PrismaAutomationStore implements AutomationStore, OnModuleDestroy {
         },
         select: { id: true },
       });
+      await appendCfoLog(tx, this.logSigner, {
+        organizationId: input.organizationId,
+        kind: 'PROPOSAL',
+        entityId: proposal.id,
+        payload: {
+          inferenceRunId: run.id,
+          provider: input.provider,
+          model: input.model,
+          attestationStatus: input.attestationStatus,
+          inputDigest: input.inputDigest,
+          responseDigest: input.responseDigest,
+          assetId: input.assetId,
+          maximumAmountAtomic: input.maximumAmountAtomic,
+          allocations: input.allocations,
+          supportingRecordIds: input.supportingRecordIds,
+        },
+      });
       return proposal.id;
     });
     return this.requireCfo(input.organizationId, proposalId);
@@ -138,23 +165,53 @@ export class PrismaAutomationStore implements AutomationStore, OnModuleDestroy {
     ).map(mapCfo);
   }
 
+  async cfoLog(organizationId: string) {
+    // ponytail: whole log in one read; page by sequence once a business has thousands of entries.
+    const rows = await this.prisma.cfoLogEntry.findMany({
+      where: { organizationId },
+      orderBy: { sequence: 'asc' },
+    });
+    return rows.map(
+      ({ id: _id, ...row }) =>
+        ({ ...row, kind: row.kind as CfoLogKind }) as CfoLogEntryData,
+    );
+  }
+
   async decideCfoProposal(
     input: Parameters<AutomationStore['decideCfoProposal']>[0],
   ) {
-    const changed = await this.prisma.cfoAllocationProposal.updateMany({
-      where: {
-        id: input.proposalId,
-        organizationId: input.organizationId,
-        status: CfoProposalStatus.PENDING,
-      },
-      data: {
-        status: input.decision,
-        decidedByUserId: input.actorUserId,
-        decisionNote: input.decisionNote,
-        reservationId: input.reservationId,
-        decidedAt: input.now,
-        version: { increment: 1 },
-      },
+    const changed = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.cfoAllocationProposal.updateMany({
+        where: {
+          id: input.proposalId,
+          organizationId: input.organizationId,
+          status: CfoProposalStatus.PENDING,
+        },
+        data: {
+          status: input.decision,
+          decidedByUserId: input.actorUserId,
+          decisionNote: input.decisionNote,
+          reservationId: input.reservationId,
+          decidedAt: input.now,
+          version: { increment: 1 },
+        },
+      });
+      if (result.count)
+        await appendCfoLog(tx, this.logSigner, {
+          organizationId: input.organizationId,
+          kind: 'DECISION',
+          entityId: input.proposalId,
+          payload: {
+            decision: input.decision,
+            actorUserId: input.actorUserId,
+            reservationId: input.reservationId ?? null,
+            // The note may hold free text; the log keeps only its hash.
+            decisionNoteSha256: input.decisionNote
+              ? createHash('sha256').update(input.decisionNote).digest('hex')
+              : null,
+          },
+        });
+      return result;
     });
     const proposal = await this.requireCfo(
       input.organizationId,

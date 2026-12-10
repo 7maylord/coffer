@@ -92,6 +92,7 @@ describeDatabase('automation persistence invariants', () => {
         "SELECT set_config('coffer.audit_reset', 'on', true)",
       );
       await tx.auditEvent.deleteMany({ where: { organizationId } });
+      await tx.cfoLogEntry.deleteMany({ where: { organizationId } });
     });
     await prisma.organization.deleteMany({
       where: { id: { in: [organizationId, otherOrganizationId] } },
@@ -150,6 +151,30 @@ describeDatabase('automation persistence invariants', () => {
       expect.objectContaining({ id: proposal.id }),
     ]);
     await expect(store.cfoProposals(otherOrganizationId)).resolves.toEqual([]);
+
+    // ADR-0027: the proposal and the approval both land in the CFO log; a repeated decision does not.
+    await store.decideCfoProposal({
+      organizationId,
+      proposalId: proposal.id,
+      actorUserId: userId,
+      decision: 'REJECTED',
+      decisionNote: 'not now',
+      now: new Date(),
+    });
+    await store.decideCfoProposal({
+      organizationId,
+      proposalId: proposal.id,
+      actorUserId: userId,
+      decision: 'REJECTED',
+      now: new Date(),
+    });
+    const log = await store.cfoLog(organizationId);
+    expect(log.map((entry) => [entry.kind, entry.entityId])).toEqual([
+      ['PROPOSAL', proposal.id],
+      ['DECISION', proposal.id],
+    ]);
+    expect(JSON.stringify(log)).not.toContain('not now');
+    await expect(store.cfoLog(otherOrganizationId)).resolves.toEqual([]);
 
     await store.recordInferenceFailure({
       organizationId,

@@ -203,6 +203,7 @@ model Organization {
   vaultAgent             VaultAgent?
   gasTopUps              GasTopUp[]
   screeningFindings      ScreeningFinding[]
+  cfoLogEntries          CfoLogEntry[]
   payees                 Payee[]
   vendorBills            VendorBill[]
   vaultInvoices          VaultInvoice[]
@@ -1233,4 +1234,30 @@ model ScreeningFinding {
 
   @@unique([payeeId, address, level, counterparty])
   @@index([organizationId])
+}
+
+enum CfoLogKind {
+  PROPOSAL
+  DECISION
+  AGENT_DECISION
+  FORECAST
+}
+
+/// ADR-0027: signed, hash-chained AI CFO decision log. Append-only (trigger).
+model CfoLogEntry {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  sequence       Int
+  kind           CfoLogKind
+  entityId       String
+  payload        Json
+  prevHash       String
+  entryHash      String       @unique
+  /// Null when CFO_LOG_SIGNING_KEY is unset (mock mode only).
+  signature      String?
+  signer         String?
+  createdAt      DateTime
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, sequence])
 }

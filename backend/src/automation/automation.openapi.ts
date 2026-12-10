@@ -146,6 +146,72 @@ export const cfoWorkspaceSchema: SchemaObject = {
   },
 };
 
+const hex = { type: 'string', pattern: '^0x[0-9a-fA-F]+$' } as const;
+
+/** ADR-0027 export: replay it with backend/scripts/verify-cfo-log.ts. */
+export const cfoLogSchema: SchemaObject = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['verification', 'entries'],
+  properties: {
+    verification: {
+      type: 'object',
+      required: ['ok'],
+      properties: {
+        ok: { type: 'boolean' },
+        entries: { type: 'integer' },
+        signer: { ...hex, nullable: true },
+        brokenAt: { type: 'integer' },
+        reason: {
+          type: 'string',
+          enum: [
+            'SEQUENCE_GAP',
+            'BROKEN_LINK',
+            'HASH_MISMATCH',
+            'BAD_SIGNATURE',
+            'WRONG_SIGNER',
+            'UNSIGNED',
+          ],
+        },
+      },
+    },
+    entries: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: [
+          'organizationId',
+          'sequence',
+          'kind',
+          'entityId',
+          'payload',
+          'prevHash',
+          'entryHash',
+          'signature',
+          'signer',
+          'createdAt',
+        ],
+        properties: {
+          organizationId: { type: 'string', format: 'uuid' },
+          sequence: { type: 'integer', minimum: 1 },
+          kind: {
+            type: 'string',
+            enum: ['PROPOSAL', 'DECISION', 'AGENT_DECISION', 'FORECAST'],
+          },
+          entityId: { type: 'string' },
+          payload: { type: 'object' },
+          prevHash: hex,
+          entryHash: hex,
+          signature: { ...hex, nullable: true },
+          signer: { ...hex, nullable: true },
+          createdAt: { type: 'string', format: 'date-time' },
+        },
+      },
+    },
+  },
+};
+
 export const agentSchema: SchemaObject = {
   type: 'object',
   additionalProperties: false,

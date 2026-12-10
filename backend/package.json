@@ -49,6 +49,7 @@
     "test:security": "vitest run src/settlement/mock-settlement.adapter.spec.ts",
     "test:critical": "node scripts/verify-critical-tests.mjs",
     "test:performance": "node scripts/performance-smoke.mjs",
+    "cfo-log:verify": "tsx scripts/verify-cfo-log.ts",
     "openapi:generate": "tsx scripts/generate-openapi.ts",
     "openapi:check": "tsx scripts/generate-openapi.ts --check",
     "prisma:generate": "prisma generate",

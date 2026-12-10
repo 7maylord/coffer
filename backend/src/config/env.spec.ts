@@ -144,10 +144,18 @@ describe('environment safety', () => {
     expect(() => parseEnvironment({ AI_CFO_PROVIDER: 'deepseek' })).toThrow(
       'Invalid configuration: AI_CFO_PROVIDER',
     );
+    // ADR-0027: real model output is never logged unsigned.
+    expect(() =>
+      parseEnvironment({
+        AI_CFO_PROVIDER: 'deepseek',
+        DEEPSEEK_API_KEY: 'server-only-test-key',
+      }),
+    ).toThrow('CFO_LOG_SIGNING_KEY');
     expect(
       parseEnvironment({
         AI_CFO_PROVIDER: 'deepseek',
         DEEPSEEK_API_KEY: 'server-only-test-key',
+        CFO_LOG_SIGNING_KEY: `0x${'1'.repeat(64)}`,
       }),
     ).toMatchObject({
       AI_CFO_PROVIDER: 'deepseek',
@@ -159,6 +167,7 @@ describe('environment safety', () => {
       parseEnvironment({
         AI_CFO_PROVIDER: 'deepseek',
         DEEPSEEK_API_KEY: 'server-only-test-key',
+        CFO_LOG_SIGNING_KEY: `0x${'1'.repeat(64)}`,
         DEEPSEEK_BASE_URL: 'http://api.deepseek.com',
       }),
     ).toThrow('DEEPSEEK_BASE_URL');

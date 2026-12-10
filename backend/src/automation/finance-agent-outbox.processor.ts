@@ -34,6 +34,7 @@ import {
   type CfoInferenceInput,
 } from './automation.types.js';
 import { MOCK_SERVICE_CODE, MOCK_VENDOR_ID } from './mock-vendor.adapter.js';
+import { appendCfoLog, cfoLogSigner } from './cfo-log.js';
 
 type ClaimedEvent = {
   id: string;
@@ -230,7 +231,7 @@ export class FinanceAgentOutboxProcessor implements OnModuleDestroy {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.financeAgentRun.updateMany({
+      const verified = await tx.financeAgentRun.updateMany({
         where: {
           id: run.id,
           organizationId: run.organizationId,
@@ -250,6 +251,25 @@ export class FinanceAgentOutboxProcessor implements OnModuleDestroy {
           version: { increment: 1 },
         },
       });
+      if (verified.count)
+        await appendCfoLog(
+          tx,
+          cfoLogSigner(this.environment.CFO_LOG_SIGNING_KEY),
+          {
+            organizationId: run.organizationId,
+            kind: 'AGENT_DECISION',
+            entityId: run.id,
+            payload: {
+              invoiceId: run.invoiceId,
+              provider: result.provider,
+              model: result.model,
+              attestationStatus: result.attestationStatus,
+              inputDigest,
+              responseDigest,
+              decision,
+            },
+          },
+        );
       await tx.outboxEvent.upsert({
         where: {
           topic_aggregateId: {

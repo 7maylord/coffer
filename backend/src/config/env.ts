@@ -84,6 +84,14 @@ const envSchema = z
         .regex(/^0x[0-9a-fA-F]{64}$/)
         .optional(),
     ),
+    // ADR-0027: signs CFO log hashes only; never funded, never signs a transaction.
+    CFO_LOG_SIGNING_KEY: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z
+        .string()
+        .regex(/^0x[0-9a-fA-F]{64}$/)
+        .optional(),
+    ),
     GAS_MIN_WEI: wei('50000000000000000'),
     GAS_TOPUP_WEI: wei('200000000000000000'),
     GAS_ORG_DAILY_CAP_WEI: wei('1000000000000000000'),
@@ -246,6 +254,13 @@ const envSchema = z
         code: 'custom',
         path: ['AI_CFO_PROVIDER'],
         message: 'DeepSeek CFO requires a server API key',
+      });
+    }
+    if (value.AI_CFO_PROVIDER === 'deepseek' && !value.CFO_LOG_SIGNING_KEY) {
+      context.addIssue({
+        code: 'custom',
+        path: ['CFO_LOG_SIGNING_KEY'],
+        message: 'Real CFO output must be signed into the CFO log (ADR-0027)',
       });
     }
   });

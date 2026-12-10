@@ -24,6 +24,7 @@ import {
   MOCK_VENDOR_ID,
   MOCK_VENDOR_RECIPIENT_COMMITMENT,
 } from './mock-vendor.adapter.js';
+import { verifyCfoLog } from './cfo-log.js';
 
 const atomic = z.string().regex(/^[1-9][0-9]{0,77}$/);
 const category = z
@@ -194,6 +195,12 @@ export class AutomationService {
       attestationVerification: 'not-requested' as const,
       proposals: await this.store.cfoProposals(organizationId),
     };
+  }
+
+  /** ADR-0027: the export an outsider replays with scripts/verify-cfo-log.ts. */
+  async cfoLog(organizationId: string) {
+    const entries = await this.store.cfoLog(organizationId);
+    return { verification: await verifyCfoLog(entries), entries };
   }
 
   async decideCfoProposal(

@@ -1,3 +1,5 @@
+import type { CfoLogEntryData } from './cfo-log.js';
+
 export const AUTOMATION_STORE = Symbol('AUTOMATION_STORE');
 export const CFO_INFERENCE_ADAPTER = Symbol('CFO_INFERENCE_ADAPTER');
 export const MOCK_VENDOR_ADAPTER = Symbol('MOCK_VENDOR_ADAPTER');
@@ -207,6 +209,7 @@ export interface AutomationStore {
     proposalId: string,
   ): Promise<CfoProposalView | null>;
   cfoProposals(organizationId: string): Promise<CfoProposalView[]>;
+  cfoLog(organizationId: string): Promise<CfoLogEntryData[]>;
   decideCfoProposal(input: {
     organizationId: string;
     proposalId: string;

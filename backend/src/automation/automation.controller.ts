@@ -39,6 +39,7 @@ import {
   agentWorkspaceSchema,
   cfoProposalSchema,
   cfoWorkspaceSchema,
+  cfoLogSchema,
   financialProposalSchema,
   offerSchema,
   policySchema,
@@ -260,6 +261,16 @@ export class AutomationController {
   @ApiResponse({ status: 200, schema: cfoWorkspaceSchema })
   cfoWorkspace(@Param('orgId') organizationId: string) {
     return this.automation.cfoWorkspace(organizationId);
+  }
+
+  @Get('ai/cfo/log')
+  @RequireOrganizationPermission('audit:read')
+  @ApiOperation({
+    summary: 'Export the signed, hash-chained CFO decision log (ADR-0027)',
+  })
+  @ApiResponse({ status: 200, schema: cfoLogSchema })
+  cfoLog(@Param('orgId') organizationId: string) {
+    return this.automation.cfoLog(organizationId);
   }
 
   @Post('ai/cfo/proposals/:proposalId/decision')

@@ -5261,6 +5261,145 @@
         ]
       }
     },
+    "/v1/orgs/{orgId}/ai/cfo/log": {
+      "get": {
+        "operationId": "Automation.cfoLog",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "verification",
+                    "entries"
+                  ],
+                  "properties": {
+                    "verification": {
+                      "type": "object",
+                      "required": [
+                        "ok"
+                      ],
+                      "properties": {
+                        "ok": {
+                          "type": "boolean"
+                        },
+                        "entries": {
+                          "type": "integer"
+                        },
+                        "signer": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "pattern": "^0x[0-9a-fA-F]+$"
+                        },
+                        "brokenAt": {
+                          "type": "integer"
+                        },
+                        "reason": {
+                          "type": "string",
+                          "enum": [
+                            "SEQUENCE_GAP",
+                            "BROKEN_LINK",
+                            "HASH_MISMATCH",
+                            "BAD_SIGNATURE",
+                            "WRONG_SIGNER",
+                            "UNSIGNED"
+                          ]
+                        }
+                      }
+                    },
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "organizationId",
+                          "sequence",
+                          "kind",
+                          "entityId",
+                          "payload",
+                          "prevHash",
+                          "entryHash",
+                          "signature",
+                          "signer",
+                          "createdAt"
+                        ],
+                        "properties": {
+                          "organizationId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "sequence": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "PROPOSAL",
+                              "DECISION",
+                              "AGENT_DECISION",
+                              "FORECAST"
+                            ]
+                          },
+                          "entityId": {
+                            "type": "string"
+                          },
+                          "payload": {
+                            "type": "object"
+                          },
+                          "prevHash": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-fA-F]+$"
+                          },
+                          "entryHash": {
+                            "type": "string",
+                            "pattern": "^0x[0-9a-fA-F]+$"
+                          },
+                          "signature": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^0x[0-9a-fA-F]+$"
+                          },
+                          "signer": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^0x[0-9a-fA-F]+$"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "coffer_session": []
+          }
+        ],
+        "summary": "Export the signed, hash-chained CFO decision log (ADR-0027)",
+        "tags": [
+          "automation"
+        ]
+      }
+    },
     "/v1/orgs/{orgId}/ai/cfo/proposals/{proposalId}/decision": {
       "post": {
         "operationId": "Automation.decideCfo",
