@@ -1097,6 +1097,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/orgs/{orgId}/vault/bills/intake": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Read a bill photo into an unverified, checked proposal; books nothing (ADR-0028) */
+    post: operations["Vault.readBill"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/orgs/{orgId}/vault/bills/{billId}/refresh": {
     parameters: {
       query?: never;
@@ -3650,7 +3667,12 @@ export interface operations {
               organizationId: string;
               sequence: number;
               /** @enum {string} */
-              kind: "PROPOSAL" | "DECISION" | "AGENT_DECISION" | "FORECAST";
+              kind:
+                | "PROPOSAL"
+                | "DECISION"
+                | "AGENT_DECISION"
+                | "FORECAST"
+                | "BILL_INTAKE";
               entityId: string;
               payload: Record<string, never>;
               prevHash: string;
@@ -4912,6 +4934,34 @@ export interface operations {
       cookie?: never;
     };
     requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.readBill": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /** Format: binary */
+          image: string;
+        };
+      };
+    };
     responses: {
       201: {
         headers: {

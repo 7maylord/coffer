@@ -363,6 +363,84 @@ test("adding a bill sends exact atomic units, the file's sha256 only, and an ide
   expect(sent?.key).toMatch(/^[0-9a-f-]{36}$/);
 });
 
+// ADR-0028: the AI only fills the form; a person still books it through the normal route.
+test("reading a bill photo fills the form, shows the checks, and books nothing by itself", async ({
+  page,
+}) => {
+  await authenticated(page, "FINANCE_ADMIN");
+  await vault(page);
+  let intakeContentType: string | null = null;
+  let booked: unknown;
+  await page.route(
+    `**/api/coffer/v1/orgs/${orgId}/vault/bills/intake`,
+    async (route) => {
+      intakeContentType = await route.request().headerValue("content-type");
+      await route.fulfill({
+        status: 201,
+        json: {
+          documentSha256:
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+          extracted: {
+            vendorRef: "Acme Trays",
+            payeeAddress: supplier,
+            amountAtomic: "12500001",
+            dueAt: "2026-12-31T00:00:00.000Z",
+            invoiceNumber: "A-77",
+          },
+          flags: ["PAYEE_ADDRESS_CHANGED", "UNUSUAL_AMOUNT"],
+          provider: "mock",
+          model: "mock-bill-reader-v1",
+          attestationStatus: "NOT_REQUESTED",
+          logSequence: 4,
+        },
+      });
+    },
+  );
+  await page.route(
+    `**/api/coffer/v1/orgs/${orgId}/vault/bills`,
+    async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      booked = route.request().postDataJSON();
+      await route.fulfill({
+        status: 201,
+        json: {
+          bill: { ...proposedBill, status: "HELD", routeReasons: [] },
+          replayed: false,
+        },
+      });
+    },
+  );
+  await page.goto("/bills");
+  await page.getByLabel("Supplier invoice").setInputFiles({
+    name: "bill.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("abc"),
+  });
+  await page.getByRole("button", { name: "Read the photo with AI" }).click();
+  await expect(page.getByLabel("Amount (USDC)")).toHaveValue("12.500001");
+  await expect(page.getByLabel("Supplier", { exact: true })).toHaveValue(
+    "Acme Trays",
+  );
+  await expect(page.getByLabel("Due date")).toHaveValue("2026-12-31");
+  const checks = page.getByRole("status", { name: "AI reading checks" });
+  await expect(checks).toContainText("AI suggestion, not verified.");
+  await expect(checks).toContainText("Payout address differs");
+  await expect(checks).toContainText("More than 3 times");
+  expect(intakeContentType).toMatch(/^multipart\/form-data; boundary=/);
+  expect(booked).toBeUndefined();
+
+  await page.getByRole("button", { name: "Add bill" }).click();
+  await expect(page.getByText("Held:")).toBeVisible();
+  expect(booked).toEqual({
+    vendorRef: "Acme Trays",
+    address: supplier,
+    amountAtomic: "12500001",
+    documentSha256:
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    dueAt: "2026-12-31T00:00:00.000Z",
+  });
+});
+
 test("an owner without a vault is offered to create one; others are told to wait for the owner", async ({
   page,
 }) => {

@@ -16,6 +16,7 @@ import {
   cofferApi,
   type VaultOverview,
   type VaultPayee,
+  type BillIntake,
   type VendorBill,
 } from "@/lib/coffer-api";
 import {
@@ -576,8 +577,23 @@ function BillForm({
   const [amount, setAmount] = useState("");
   const [dueAt, setDueAt] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [flags, setFlags] = useState<BillIntake["flags"] | null>(null);
   // Same key for retries of one submission, so a lost response can't create the bill twice.
   const idempotencyKey = useRef(crypto.randomUUID());
+
+  // ADR-0028: fills the form from a photo. The person still checks it and presses "Add bill".
+  const readPhoto = () => {
+    if (!file) return;
+    void run(async () => {
+      const reading = await cofferApi.readBillImage(organizationId, file);
+      setVendorRef(reading.extracted.vendorRef);
+      setAddress(reading.extracted.payeeAddress ?? "");
+      setAmount(formatAtomic(reading.extracted.amountAtomic, decimals));
+      setDueAt(reading.extracted.dueAt?.slice(0, 10) ?? "");
+      setFlags(reading.flags);
+      return "Read by AI. Check every field against the bill before adding it.";
+    });
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -602,6 +618,7 @@ function BillForm({
       setAmount("");
       setDueAt("");
       setFile(null);
+      setFlags(null);
       return bill.status === "HELD"
         ? "Held: this supplier's payout address changed. The owner must confirm it with the supplier."
         : "Bill added. The agent will book it on the vault.";
@@ -658,14 +675,41 @@ function BillForm({
             <input
               required
               type="file"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                setFile(e.target.files?.[0] ?? null);
+                setFlags(null);
+              }}
             />
             <small>
-              Only its fingerprint (sha256) is stored; the file stays on your
-              device.
+              Only its fingerprint (sha256) is stored. Reading it with AI sends
+              the image to the bill reader; it is not kept.
             </small>
           </label>
         </div>
+        {file?.type.startsWith("image/") && (
+          <button
+            className="button"
+            type="button"
+            onClick={readPhoto}
+            disabled={busy}
+          >
+            Read the photo with AI
+          </button>
+        )}
+        {flags && (
+          <div role="status" aria-label="AI reading checks">
+            <strong>AI suggestion, not verified.</strong>
+            {flags.length ? (
+              <ul>
+                {flags.map((flag) => (
+                  <li key={flag}>{intakeFlagLabel[flag]}</li>
+                ))}
+              </ul>
+            ) : (
+              <p>No duplicate, unusual amount or payee change found.</p>
+            )}
+          </div>
+        )}
         <button className="button dark" type="submit" disabled={busy}>
           Add bill
         </button>
@@ -673,6 +717,16 @@ function BillForm({
     </section>
   );
 }
+
+const intakeFlagLabel: Record<BillIntake["flags"][number], string> = {
+  DUPLICATE_DOCUMENT: "This exact file was already added as a bill.",
+  POSSIBLE_DUPLICATE: "Same supplier and amount as a bill in the last 60 days.",
+  UNUSUAL_AMOUNT: "More than 3 times this supplier's usual amount.",
+  NEW_PAYEE: "New supplier: the first payment needs the owner.",
+  PAYEE_ADDRESS_CHANGED:
+    "Payout address differs from the one on file. Confirm it with the supplier by phone.",
+  ADDRESS_MISSING: "No payout address found on the bill. Enter it yourself.",
+};
 
 function BillsTable({
   overview,

@@ -1104,6 +1104,38 @@ const payableInvoiceSchema = z
 export type VaultOverview = z.infer<typeof vaultOverviewSchema>;
 export type VaultPayee = z.infer<typeof payeeSchema>;
 export type VendorBill = z.infer<typeof vendorBillSchema>;
+const billIntakeSchema = z
+  .object({
+    documentSha256: z.string().regex(/^[0-9a-f]{64}$/),
+    extracted: z
+      .object({
+        vendorRef: z.string(),
+        payeeAddress: z
+          .string()
+          .regex(/^0x[0-9a-f]{40}$/)
+          .nullable(),
+        amountAtomic: z.string().regex(/^[1-9][0-9]*$/),
+        dueAt: z.string().nullable(),
+        invoiceNumber: z.string().nullable(),
+      })
+      .strict(),
+    flags: z.array(
+      z.enum([
+        "DUPLICATE_DOCUMENT",
+        "POSSIBLE_DUPLICATE",
+        "UNUSUAL_AMOUNT",
+        "NEW_PAYEE",
+        "PAYEE_ADDRESS_CHANGED",
+        "ADDRESS_MISSING",
+      ]),
+    ),
+    provider: z.string(),
+    model: z.string(),
+    attestationStatus: z.literal("NOT_REQUESTED"),
+    logSequence: z.number().int(),
+  })
+  .strict();
+export type BillIntake = z.infer<typeof billIntakeSchema>;
 export type VaultInvoice = z.infer<typeof vaultInvoiceSchema>;
 export type PayableInvoice = z.infer<typeof payableInvoiceSchema>;
 export type CreateBillInput = {
@@ -1159,7 +1191,9 @@ async function request<T>(
 ): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("accept", "application/json");
-  if (init.body) headers.set("content-type", "application/json");
+  // FormData sets its own multipart boundary.
+  if (init.body && !(init.body instanceof FormData))
+    headers.set("content-type", "application/json");
   if (useCsrf) {
     const token = csrfToken();
     if (!token) throw new ApiError(401, "UNAUTHORIZED");
@@ -1673,6 +1707,17 @@ export const cofferApi = {
       `/v1/orgs/${encodeURIComponent(organizationId)}/vault/bills`,
       z.array(vendorBillSchema),
     ),
+  /** ADR-0028: an unverified reading of a bill photo; books nothing. */
+  readBillImage: (organizationId: string, image: File) => {
+    const body = new FormData();
+    body.append("image", image);
+    return request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/vault/bills/intake`,
+      billIntakeSchema,
+      { method: "POST", body },
+      true,
+    );
+  },
   createVendorBill: (
     organizationId: string,
     input: CreateBillInput,
