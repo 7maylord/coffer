@@ -25,8 +25,9 @@ outside the database can check them.
    advisory lock as the audit chain, in the same transaction as the row they
    describe. Database triggers reject updates and deletes, as for audit events.
 3. **Signature.** `CFO_LOG_SIGNING_KEY` signs each `entryHash` as an EIP-191
-   message, so anyone can recover the signer with standard EVM tools. The key
-   signs log hashes only and is never funded. It is required when
+   message, so anyone can recover the signer with standard EVM tools. The
+   owner chose to reuse the contract deployer key (2026-12-10); the backend
+   uses it only to sign log hashes, never transactions. It is required when
    `AI_CFO_PROVIDER=deepseek`. In mock mode without it, entries are chained but
    unsigned, and the log says so.
 4. **Replay.** Owners and auditors export the log (`GET /ai/cfo/log`). Anyone
@@ -55,6 +56,9 @@ outside the database can check them.
   fail verification until a signer history is added.
 - The chain proves what Coffer recorded and when it was signed, not that the
   model's output is correct or private (ADR-0023 still holds).
+- Because it is the deployer key, a leak of the backend environment also
+  exposes the funded deployer and any contract admin rights it holds. A
+  dedicated unfunded key, or a KMS, removes that exposure.
 - Someone holding the signing key and database superuser rights can rewrite the
   whole log. Anchoring the log head on chain and moving the key to a KMS are
   later work.
