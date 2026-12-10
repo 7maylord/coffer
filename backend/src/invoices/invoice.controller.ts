@@ -253,6 +253,41 @@ export class InvoiceController {
     return this.execute(() => this.invoices.get(organizationId, invoiceId));
   }
 
+  @Get(':invoiceId/reminders')
+  @UseGuards(OrganizationPermissionGuard)
+  @RequireOrganizationPermission('invoice:read')
+  @ApiOperation({
+    summary:
+      'Reminders recorded for an invoice; channel "mock" means nothing was sent (ADR-0029)',
+  })
+  @ApiParam({ name: 'orgId', type: String })
+  @ApiParam({ name: 'invoiceId', type: String, format: 'uuid' })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'recipientEmail', 'channel', 'sentAt'],
+        properties: {
+          kind: { type: 'string', enum: ['DUE_SOON', 'DUE_TODAY', 'OVERDUE'] },
+          recipientEmail: { type: 'string', format: 'email' },
+          channel: { type: 'string' },
+          sentAt: { type: 'string', format: 'date-time' },
+        },
+      },
+    },
+  })
+  reminders(
+    @Param('orgId') organizationId: string,
+    @Param('invoiceId') invoiceId: string,
+  ) {
+    return this.execute(() =>
+      this.invoices.reminders(organizationId, invoiceId),
+    );
+  }
+
   @Patch(':invoiceId')
   @UseGuards(OrganizationPermissionGuard)
   @RequireOrganizationPermission('invoice:write')

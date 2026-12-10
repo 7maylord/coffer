@@ -207,6 +207,7 @@ model Organization {
   payees                 Payee[]
   vendorBills            VendorBill[]
   vaultInvoices          VaultInvoice[]
+  invoiceReminders       InvoiceReminder[]
 }
 
 model Membership {
@@ -299,6 +300,7 @@ model Invoice {
   quotes                 QuoteSnapshot[]
   financeAgentRuns       FinanceAgentRun[]
   vaultInvoice           VaultInvoice?
+  reminders              InvoiceReminder[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, invoiceNumber])
@@ -1262,4 +1264,27 @@ model CfoLogEntry {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   @@unique([organizationId, sequence])
+}
+
+enum InvoiceReminderKind {
+  DUE_SOON
+  DUE_TODAY
+  OVERDUE
+}
+
+/// ADR-0029: one row per reminder; the unique key keeps each kind to at most one per invoice.
+model InvoiceReminder {
+  id             String              @id @default(uuid()) @db.Uuid
+  organizationId String              @db.Uuid
+  invoiceId      String              @db.Uuid
+  kind           InvoiceReminderKind
+  recipientEmail String
+  /// "mock" until an email provider is approved: nothing was sent.
+  channel        String
+  sentAt         DateTime            @default(now())
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  invoice        Invoice             @relation(fields: [invoiceId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([invoiceId, kind])
+  @@index([organizationId, sentAt])
 }

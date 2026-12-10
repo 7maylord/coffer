@@ -42,6 +42,12 @@ export class InvoiceService {
     this.now = now ?? (() => new Date());
   }
 
+  /** ADR-0029: reminders recorded for an invoice this business owns. */
+  async reminders(organizationId: string, invoiceId: string) {
+    await this.get(organizationId, invoiceId);
+    return this.store.reminders(organizationId, invoiceId);
+  }
+
   /** ADR-0029: one sentence to a draft proposal. Creates nothing; the person saves and issues it. */
   async draftFromText(
     organizationId: string,

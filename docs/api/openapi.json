@@ -3156,6 +3156,82 @@
         ]
       }
     },
+    "/v1/orgs/{orgId}/invoices/{invoiceId}/reminders": {
+      "get": {
+        "operationId": "Invoice.reminders",
+        "parameters": [
+          {
+            "name": "invoiceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "kind",
+                      "recipientEmail",
+                      "channel",
+                      "sentAt"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "DUE_SOON",
+                          "DUE_TODAY",
+                          "OVERDUE"
+                        ]
+                      },
+                      "recipientEmail": {
+                        "type": "string",
+                        "format": "email"
+                      },
+                      "channel": {
+                        "type": "string"
+                      },
+                      "sentAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "coffer_session": []
+          }
+        ],
+        "summary": "Reminders recorded for an invoice; channel \"mock\" means nothing was sent (ADR-0029)",
+        "tags": [
+          "invoices"
+        ]
+      }
+    },
     "/v1/orgs/{orgId}/invoices/{invoiceId}/issue": {
       "post": {
         "operationId": "Invoice.issue",

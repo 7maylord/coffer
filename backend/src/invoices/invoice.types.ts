@@ -93,6 +93,13 @@ export class InvoiceError extends Error {
 }
 
 export interface InvoiceStore {
+  /** ADR-0029: reminders recorded for one invoice, oldest first. */
+  reminders(
+    organizationId: string,
+    invoiceId: string,
+  ): Promise<
+    { kind: string; recipientEmail: string; channel: string; sentAt: Date }[]
+  >;
   /** ADR-0029: records one sentence-to-draft reading in the CFO log (ADR-0027). */
   logInvoiceDraft(
     organizationId: string,

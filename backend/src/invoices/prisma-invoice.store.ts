@@ -31,6 +31,14 @@ export class PrismaInvoiceStore implements InvoiceStore, OnModuleDestroy {
     });
   }
 
+  reminders(organizationId: string, invoiceId: string) {
+    return this.prisma.invoiceReminder.findMany({
+      where: { organizationId, invoiceId },
+      orderBy: { sentAt: 'asc' },
+      select: { kind: true, recipientEmail: true, channel: true, sentAt: true },
+    });
+  }
+
   logInvoiceDraft(
     organizationId: string,
     payload: Parameters<InvoiceStore['logInvoiceDraft']>[1],
