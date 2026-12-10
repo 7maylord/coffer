@@ -1,3 +1,4 @@
+import { WeeklyReportSweep } from './weekly-report.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
@@ -27,6 +28,7 @@ import { FinanceAgentOutboxProcessor } from './finance-agent-outbox.processor.js
     MockCfoInferenceAdapter,
     DeepSeekCfoInferenceAdapter,
     FinanceAgentOutboxProcessor,
+    WeeklyReportSweep,
     SeededMockVendorAdapter,
     { provide: AUTOMATION_STORE, useExisting: PrismaAutomationStore },
     { provide: MOCK_VENDOR_ADAPTER, useExisting: SeededMockVendorAdapter },

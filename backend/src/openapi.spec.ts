@@ -46,6 +46,7 @@ describe('generated OpenAPI', () => {
       '/v1/orgs/{orgId}/ai/cfo/proposals',
       '/v1/orgs/{orgId}/ai/cfo/proposals/{proposalId}',
       '/v1/orgs/{orgId}/ai/cfo/proposals/{proposalId}/decision',
+      '/v1/orgs/{orgId}/ai/cfo/reports/latest',
       '/v1/orgs/{orgId}/ai/cfo/workspace',
       '/v1/orgs/{orgId}/audit',
       '/v1/orgs/{orgId}/invites',

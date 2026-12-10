@@ -165,6 +165,20 @@ export class PrismaAutomationStore implements AutomationStore, OnModuleDestroy {
     ).map(mapCfo);
   }
 
+  async latestWeeklyReport(organizationId: string) {
+    const report = await this.prisma.weeklyCfoReport.findFirst({
+      where: { organizationId },
+      orderBy: { weekStart: 'desc' },
+      select: { weekStart: true, payload: true, createdAt: true },
+    });
+    return (
+      report && {
+        ...report,
+        weekStart: report.weekStart.toISOString().slice(0, 10),
+      }
+    );
+  }
+
   async cfoLog(organizationId: string) {
     // ponytail: whole log in one read; page by sequence once a business has thousands of entries.
     const rows = await this.prisma.cfoLogEntry.findMany({

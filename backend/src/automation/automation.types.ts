@@ -211,6 +211,11 @@ export interface AutomationStore {
   ): Promise<CfoProposalView | null>;
   cfoProposals(organizationId: string): Promise<CfoProposalView[]>;
   cfoLog(organizationId: string): Promise<CfoLogEntryData[]>;
+  latestWeeklyReport(organizationId: string): Promise<{
+    weekStart: string;
+    payload: unknown;
+    createdAt: Date;
+  } | null>;
   /** Unpaid issued invoices and unpaid vendor bills of one business. */
   forecastItems(
     organizationId: string,

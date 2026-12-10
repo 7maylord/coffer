@@ -4778,6 +4778,64 @@
         ]
       }
     },
+    "/v1/orgs/{orgId}/ai/cfo/reports/latest": {
+      "get": {
+        "operationId": "Automation.latestReport",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "report"
+                  ],
+                  "properties": {
+                    "report": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": false,
+                      "required": [
+                        "weekStart",
+                        "payload",
+                        "createdAt"
+                      ],
+                      "properties": {
+                        "weekStart": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "payload": {
+                          "type": "object"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "coffer_session": []
+          }
+        ],
+        "summary": "The latest Monday CFO report, also signed into the CFO log (ADR-0029)",
+        "tags": [
+          "automation"
+        ]
+      }
+    },
     "/v1/orgs/{orgId}/ai/cfo/proposals": {
       "post": {
         "operationId": "Automation.createCfo",
@@ -5631,7 +5689,8 @@
                               "AGENT_DECISION",
                               "FORECAST",
                               "BILL_INTAKE",
-                              "INVOICE_DRAFT"
+                              "INVOICE_DRAFT",
+                              "WEEKLY_REPORT"
                             ]
                           },
                           "entityId": {

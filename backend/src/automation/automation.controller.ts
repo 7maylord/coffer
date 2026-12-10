@@ -216,6 +216,37 @@ export class AutomationController {
     @Inject(AutomationService) private readonly automation: AutomationService,
   ) {}
 
+  @Get('ai/cfo/reports/latest')
+  @RequireOrganizationPermission('ai:cfo:read')
+  @ApiOperation({
+    summary:
+      'The latest Monday CFO report, also signed into the CFO log (ADR-0029)',
+  })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['report'],
+      properties: {
+        report: {
+          type: 'object',
+          nullable: true,
+          additionalProperties: false,
+          required: ['weekStart', 'payload', 'createdAt'],
+          properties: {
+            weekStart: { type: 'string', format: 'date' },
+            payload: { type: 'object' },
+            createdAt: { type: 'string', format: 'date-time' },
+          },
+        },
+      },
+    },
+  })
+  async latestReport(@Param('orgId') organizationId: string) {
+    return { report: await this.automation.latestWeeklyReport(organizationId) };
+  }
+
   @Post('ai/cfo/proposals')
   @RequireOrganizationPermission('ai:cfo:create')
   @ApiHeader(csrfHeader)

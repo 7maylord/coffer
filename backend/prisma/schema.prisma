@@ -208,6 +208,7 @@ model Organization {
   vendorBills            VendorBill[]
   vaultInvoices          VaultInvoice[]
   invoiceReminders       InvoiceReminder[]
+  weeklyCfoReports       WeeklyCfoReport[]
 }
 
 model Membership {
@@ -1245,6 +1246,7 @@ enum CfoLogKind {
   FORECAST
   BILL_INTAKE
   INVOICE_DRAFT
+  WEEKLY_REPORT
 }
 
 /// ADR-0027: signed, hash-chained AI CFO decision log. Append-only (trigger).
@@ -1287,4 +1289,16 @@ model InvoiceReminder {
 
   @@unique([invoiceId, kind])
   @@index([organizationId, sentAt])
+}
+
+/// ADR-0029: one Monday CFO report per business per week; the payload is also signed into the CFO log.
+model WeeklyCfoReport {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  weekStart      DateTime     @db.Date
+  payload        Json
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, weekStart])
 }

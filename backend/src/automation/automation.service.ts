@@ -198,6 +198,11 @@ export class AutomationService {
     };
   }
 
+  /** ADR-0029: the latest Monday report, or null before the first one. */
+  latestWeeklyReport(organizationId: string) {
+    return this.store.latestWeeklyReport(organizationId);
+  }
+
   /** ADR-0027: deterministic 7-day forecast, logged and signed like a CFO decision. */
   async createForecast(
     organizationId: string,

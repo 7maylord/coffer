@@ -10,7 +10,8 @@ export type CfoLogKind =
   | 'AGENT_DECISION'
   | 'FORECAST'
   | 'BILL_INTAKE'
-  | 'INVOICE_DRAFT';
+  | 'INVOICE_DRAFT'
+  | 'WEEKLY_REPORT';
 
 export const cfoLogSigner = (key: string | undefined): LocalAccount | null =>
   key ? privateKeyToAccount(key as Hex) : null;

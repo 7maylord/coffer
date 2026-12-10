@@ -7,6 +7,7 @@ import { SettlementOutboxProcessor } from './settlement/settlement-outbox.proces
 import { FinanceAgentOutboxProcessor } from './automation/finance-agent-outbox.processor.js';
 import { VaultOutboxProcessor } from './vault/vault-outbox.processor.js';
 import { ReminderSweep } from './invoices/reminders.js';
+import { WeeklyReportSweep } from './automation/weekly-report.js';
 
 async function bootstrap() {
   loadLocalEnvironment();
@@ -21,6 +22,7 @@ async function bootstrap() {
   app.get(FinanceAgentOutboxProcessor).start();
   app.get(VaultOutboxProcessor).start();
   app.get(ReminderSweep).start();
+  app.get(WeeklyReportSweep).start();
   safeLogger.write({ event: 'application_ready', level: 'info' });
 }
 try {
