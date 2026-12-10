@@ -186,6 +186,45 @@ export class InvoiceController {
     );
   }
 
+  @Post('draft-from-text')
+  @UseGuards(OrganizationPermissionGuard)
+  @RequireOrganizationPermission('invoice:write')
+  @ApiOperation({
+    summary:
+      'Draft invoice fields from one sentence; an unverified proposal that creates nothing (ADR-0029)',
+  })
+  @ApiParam({ name: 'orgId', type: String })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['text', 'currency'],
+      properties: {
+        text: { type: 'string', minLength: 1, maxLength: 500 },
+        currency: { type: 'string', minLength: 1, maxLength: 200 },
+      },
+    },
+  })
+  draftFromText(
+    @Req() request: AuthenticatedRequest,
+    @Param('orgId') organizationId: string,
+    @Body() body: unknown,
+  ) {
+    return this.execute(() =>
+      this.invoices.draftFromText(
+        organizationId,
+        requestPrincipal(request).userId,
+        z
+          .object({
+            text: z.string().trim().min(1).max(500),
+            currency: z.string().min(1).max(200),
+          })
+          .strict()
+          .parse(body),
+      ),
+    );
+  }
+
   @Get()
   @UseGuards(OrganizationPermissionGuard)
   @RequireOrganizationPermission('invoice:read')

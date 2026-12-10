@@ -50,6 +50,7 @@ describe('generated OpenAPI', () => {
       '/v1/orgs/{orgId}/audit',
       '/v1/orgs/{orgId}/invites',
       '/v1/orgs/{orgId}/invoices',
+      '/v1/orgs/{orgId}/invoices/draft-from-text',
       '/v1/orgs/{orgId}/invoices/{invoiceId}',
       '/v1/orgs/{orgId}/invoices/{invoiceId}/expire',
       '/v1/orgs/{orgId}/invoices/{invoiceId}/issue',

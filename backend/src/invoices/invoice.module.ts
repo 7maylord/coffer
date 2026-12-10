@@ -1,4 +1,10 @@
 import { Module } from '@nestjs/common';
+import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
+import {
+  DeepSeekInvoiceDrafter,
+  INVOICE_DRAFTER,
+  MockInvoiceDrafter,
+} from './invoice-draft.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { TreasuryModule } from '../treasury/treasury.module.js';
 import {
@@ -15,6 +21,14 @@ import { SettlementModule } from '../settlement/settlement.module.js';
   controllers: [InvoiceController, PublicInvoiceController],
   providers: [
     InvoiceService,
+    {
+      provide: INVOICE_DRAFTER,
+      inject: [APP_ENVIRONMENT],
+      useFactory: (env: AppEnvironment) =>
+        env.AI_CFO_PROVIDER === 'deepseek'
+          ? new DeepSeekInvoiceDrafter(env)
+          : new MockInvoiceDrafter(),
+    },
     PrismaInvoiceStore,
     { provide: INVOICE_STORE, useExisting: PrismaInvoiceStore },
   ],

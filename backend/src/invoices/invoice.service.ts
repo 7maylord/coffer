@@ -1,5 +1,17 @@
+import {
+  INVOICE_DRAFTER,
+  sentenceSha256,
+  toInvoiceDraft,
+  type InvoiceDrafter,
+} from './invoice-draft.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Optional,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import {
   AssetRegistry,
   AssetRegistryError,
@@ -23,8 +35,53 @@ export class InvoiceService {
     @Inject(INVOICE_STORE) private readonly store: InvoiceStore,
     @Inject(AssetRegistry) private readonly assets: AssetRegistry,
     @Optional() @Inject('INVOICE_CLOCK') now?: () => Date,
+    @Optional()
+    @Inject(INVOICE_DRAFTER)
+    private readonly drafter: InvoiceDrafter | null = null,
   ) {
     this.now = now ?? (() => new Date());
+  }
+
+  /** ADR-0029: one sentence to a draft proposal. Creates nothing; the person saves and issues it. */
+  async draftFromText(
+    organizationId: string,
+    actorUserId: string,
+    input: { text: string; currency: string },
+  ) {
+    if (!this.drafter)
+      throw new ServiceUnavailableException(
+        'Invoice drafting is not configured',
+      );
+    this.requireAsset(input.currency);
+    const asset = this.assets.require(input.currency);
+    let reading: Awaited<ReturnType<InvoiceDrafter['draft']>>;
+    try {
+      reading = await this.drafter.draft(input.text);
+    } catch {
+      throw new ServiceUnavailableException(
+        'The invoice drafter did not answer',
+      );
+    }
+    const draft = toInvoiceDraft(reading.output, asset.decimals);
+    if (!draft)
+      throw new UnprocessableEntityException(
+        'The sentence could not be drafted reliably',
+      );
+    const proposal = {
+      currency: input.currency,
+      ...draft,
+      provider: this.drafter.provider,
+      model: this.drafter.model,
+      attestationStatus: 'NOT_REQUESTED' as const,
+    };
+    // The sentence may name people: the log keeps only its hash.
+    const entry = await this.store.logInvoiceDraft(organizationId, {
+      sentenceSha256: sentenceSha256(input.text),
+      ...proposal,
+      providerRequestId: reading.id ?? null,
+      requestedBy: actorUserId,
+    });
+    return { ...proposal, logSequence: entry.sequence };
   }
 
   async create(

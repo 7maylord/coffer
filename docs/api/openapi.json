@@ -2522,6 +2522,62 @@
         ]
       }
     },
+    "/v1/orgs/{orgId}/invoices/draft-from-text": {
+      "post": {
+        "operationId": "Invoice.draftFromText",
+        "parameters": [
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "text",
+                  "currency"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "currency": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "coffer_session": []
+          }
+        ],
+        "summary": "Draft invoice fields from one sentence; an unverified proposal that creates nothing (ADR-0029)",
+        "tags": [
+          "invoices"
+        ]
+      }
+    },
     "/v1/orgs/{orgId}/invoices/{invoiceId}": {
       "get": {
         "operationId": "Invoice.get",
@@ -5498,7 +5554,8 @@
                               "DECISION",
                               "AGENT_DECISION",
                               "FORECAST",
-                              "BILL_INTAKE"
+                              "BILL_INTAKE",
+                              "INVOICE_DRAFT"
                             ]
                           },
                           "entityId": {

@@ -1,3 +1,4 @@
+import { appendCfoLog, cfoLogSigner } from '../automation/cfo-log.js';
 import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { InvoiceStatus, Prisma, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
@@ -20,12 +21,28 @@ const metadataSchema = z.record(z.string(), z.string());
 export class PrismaInvoiceStore implements InvoiceStore, OnModuleDestroy {
   private readonly prisma: PrismaClient;
 
-  constructor(@Inject(APP_ENVIRONMENT) environment: AppEnvironment) {
+  constructor(
+    @Inject(APP_ENVIRONMENT) private readonly environment: AppEnvironment,
+  ) {
     this.prisma = new PrismaClient({
       datasourceUrl: environment.DATABASE_URL,
       log: [],
       errorFormat: 'minimal',
     });
+  }
+
+  logInvoiceDraft(
+    organizationId: string,
+    payload: Parameters<InvoiceStore['logInvoiceDraft']>[1],
+  ) {
+    return this.prisma.$transaction((tx) =>
+      appendCfoLog(tx, cfoLogSigner(this.environment.CFO_LOG_SIGNING_KEY), {
+        organizationId,
+        kind: 'INVOICE_DRAFT',
+        entityId: payload.sentenceSha256,
+        payload,
+      }),
+    );
   }
 
   async create(

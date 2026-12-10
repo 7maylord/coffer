@@ -264,6 +264,7 @@ export const cfoLogSchema: SchemaObject = {
               'AGENT_DECISION',
               'FORECAST',
               'BILL_INTAKE',
+              'INVOICE_DRAFT',
             ],
           },
           entityId: { type: 'string' },
