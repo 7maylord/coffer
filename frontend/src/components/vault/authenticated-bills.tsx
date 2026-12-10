@@ -578,6 +578,10 @@ function BillForm({
   const [dueAt, setDueAt] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [flags, setFlags] = useState<BillIntake["flags"] | null>(null);
+  // An address the AI filled in must be checked by a person before it can be sent.
+  const [aiAddress, setAiAddress] = useState<string | null>(null);
+  const [addressChecked, setAddressChecked] = useState(false);
+  const needsAddressCheck = aiAddress !== null && address === aiAddress;
   // Same key for retries of one submission, so a lost response can't create the bill twice.
   const idempotencyKey = useRef(crypto.randomUUID());
 
@@ -588,7 +592,15 @@ function BillForm({
       const reading = await cofferApi.readBillImage(organizationId, file);
       setVendorRef(reading.extracted.vendorRef);
       setAddress(reading.extracted.payeeAddress ?? "");
-      setAmount(formatAtomic(reading.extracted.amountAtomic, decimals));
+      setAiAddress(reading.extracted.payeeAddress);
+      setAddressChecked(false);
+      // No thousands separators: the amount field is parsed by parseAtomic.
+      setAmount(
+        formatAtomic(reading.extracted.amountAtomic, decimals).replaceAll(
+          ",",
+          "",
+        ),
+      );
       setDueAt(reading.extracted.dueAt?.slice(0, 10) ?? "");
       setFlags(reading.flags);
       return "Read by AI. Check every field against the bill before adding it.";
@@ -601,6 +613,10 @@ function BillForm({
       if (!isAddress(address))
         throw new Error("Enter the supplier's 0x payout address.");
       if (!file) throw new Error("Attach the supplier's invoice.");
+      if (needsAddressCheck && !addressChecked)
+        throw new Error(
+          "Confirm you checked the AI-read payout address against the bill.",
+        );
       const { bill } = await cofferApi.createVendorBill(
         organizationId,
         {
@@ -619,6 +635,8 @@ function BillForm({
       setDueAt("");
       setFile(null);
       setFlags(null);
+      setAiAddress(null);
+      setAddressChecked(false);
       return bill.status === "HELD"
         ? "Held: this supplier's payout address changed. The owner must confirm it with the supplier."
         : "Bill added. The agent will book it on the vault.";
@@ -709,6 +727,16 @@ function BillForm({
               <p>No duplicate, unusual amount or payee change found.</p>
             )}
           </div>
+        )}
+        {needsAddressCheck && (
+          <label>
+            <input
+              type="checkbox"
+              checked={addressChecked}
+              onChange={(e) => setAddressChecked(e.target.checked)}
+            />{" "}
+            I checked every character of this payout address against the bill
+          </label>
         )}
         <button className="button dark" type="submit" disabled={busy}>
           Add bill

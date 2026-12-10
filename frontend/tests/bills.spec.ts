@@ -383,7 +383,7 @@ test("reading a bill photo fills the form, shows the checks, and books nothing b
           extracted: {
             vendorRef: "Acme Trays",
             payeeAddress: supplier,
-            amountAtomic: "12500001",
+            amountAtomic: "1234500001",
             dueAt: "2026-12-31T00:00:00.000Z",
             invoiceNumber: "A-77",
           },
@@ -417,7 +417,7 @@ test("reading a bill photo fills the form, shows the checks, and books nothing b
     buffer: Buffer.from("abc"),
   });
   await page.getByRole("button", { name: "Read the photo with AI" }).click();
-  await expect(page.getByLabel("Amount (USDC)")).toHaveValue("12.500001");
+  await expect(page.getByLabel("Amount (USDC)")).toHaveValue("1234.500001");
   await expect(page.getByLabel("Supplier", { exact: true })).toHaveValue(
     "Acme Trays",
   );
@@ -429,12 +429,23 @@ test("reading a bill photo fills the form, shows the checks, and books nothing b
   expect(intakeContentType).toMatch(/^multipart\/form-data; boundary=/);
   expect(booked).toBeUndefined();
 
+  // An AI-read address cannot be sent until a person says they checked it.
+  await page.getByRole("button", { name: "Add bill" }).click();
+  await expect(
+    page.getByText("Confirm you checked the AI-read payout address"),
+  ).toBeVisible();
+  expect(booked).toBeUndefined();
+  await page
+    .getByLabel(
+      "I checked every character of this payout address against the bill",
+    )
+    .check();
   await page.getByRole("button", { name: "Add bill" }).click();
   await expect(page.getByText("Held:")).toBeVisible();
   expect(booked).toEqual({
     vendorRef: "Acme Trays",
     address: supplier,
-    amountAtomic: "12500001",
+    amountAtomic: "1234500001",
     documentSha256:
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
     dueAt: "2026-12-31T00:00:00.000Z",
