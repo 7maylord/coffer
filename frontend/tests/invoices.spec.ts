@@ -320,3 +320,117 @@ test("with a bound vault, staff bill in USDC and the vault is the only possible 
     lineItems: [{ description: "Design work", amountAtomic: "12500000" }],
   });
 });
+
+// ADR-0029: the AI only fills the form; the person still saves a draft through the normal route.
+test("a one-sentence draft fills the form with an exact total and creates nothing by itself", async ({
+  context,
+  page,
+}) => {
+  await context.addCookies([
+    {
+      name: "coffer_csrf",
+      value: "c".repeat(43),
+      domain: "127.0.0.1",
+      path: "/",
+      sameSite: "Strict",
+    },
+  ]);
+  await authenticated(page);
+  let draftBody: unknown;
+  let created: {
+    lineItems: { amountAtomic: string; description: string }[];
+  } | null = null;
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/invoices`, async (route) => {
+    if (route.request().method() === "POST") {
+      created = await route.request().postDataJSON();
+      await route.fulfill({
+        status: 201,
+        json: { invoice: invoice(), publicToken: token },
+      });
+      return;
+    }
+    await route.fulfill({ status: 200, json: [] });
+  });
+  await page.route(
+    `**/api/coffer/v1/orgs/${orgId}/invoices/draft-from-text`,
+    async (route) => {
+      draftBody = await route.request().postDataJSON();
+      await route.fulfill({
+        status: 201,
+        json: {
+          currency: "mock:celo:usdc",
+          customer: { displayName: "Bolu Foods", email: "ap@bolu.test" },
+          lineItems: [
+            { description: "Catering", amountAtomic: "1200000000" },
+            { description: "Delivery", amountAtomic: "500001" },
+          ],
+          dueDate: "2026-12-31T00:00:00.000Z",
+          provider: "mock",
+          model: "mock-invoice-drafter-v1",
+          attestationStatus: "NOT_REQUESTED",
+          draftId: "77777777-7777-4777-8777-777777777777",
+          logSequence: 1,
+        },
+      });
+    },
+  );
+
+  await page.goto("/invoices");
+  await page.getByRole("button", { name: "Create invoice" }).click();
+  await page
+    .getByLabel("Describe it in one sentence")
+    .fill(
+      "Bill Bolu Foods 1200 for catering plus 0.500001 delivery, due 31 Dec",
+    );
+  await page.getByRole("button", { name: "Draft with AI" }).click();
+  await expect(page.getByText(/2 lines were combined into one/)).toBeVisible();
+  expect(draftBody).toEqual({
+    text: "Bill Bolu Foods 1200 for catering plus 0.500001 delivery, due 31 Dec",
+    currency: "mock:celo:usdc",
+  });
+  // Exact integer sum, no thousands separator, so the form's own parser accepts it.
+  await expect(page.getByLabel("Amount · Mock USDC")).toHaveValue(
+    "1200.500001",
+  );
+  await expect(page.getByLabel("Customer name")).toHaveValue("Bolu Foods");
+  await expect(page.getByLabel("Due date")).toHaveValue("2026-12-31");
+  expect(created).toBeNull();
+
+  await page.getByLabel("Invoice number").fill("INV-2026-0043");
+  await page.getByLabel("Mock recipient").fill("mock-recipient");
+  await page.getByRole("button", { name: "Create draft" }).click();
+  await expect
+    .poll(() => created?.lineItems[0]?.amountAtomic)
+    .toBe("1200500001");
+  expect(created!.lineItems[0]!.description).toBe("Catering; Delivery");
+});
+
+// ADR-0029: until an email provider is approved, a reminder must never look delivered.
+test("a recorded reminder says it was not sent", async ({ page }) => {
+  await authenticated(page);
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/invoices`, (route) =>
+    route.fulfill({ status: 200, json: [invoice("ISSUED")] }),
+  );
+  await page.route(
+    `**/api/coffer/v1/orgs/${orgId}/invoices/${invoiceId}/reminders`,
+    (route) =>
+      route.fulfill({
+        status: 200,
+        json: [
+          {
+            kind: "DUE_SOON",
+            recipientEmail: "pay@northstar.test",
+            channel: "mock",
+            sentAt: "2026-12-07T09:00:00.000Z",
+          },
+        ],
+      }),
+  );
+  await page.goto("/invoices");
+  await page.getByRole("button", { name: /INV-2026-0042/ }).click();
+  await expect(page.getByText("DUE SOON")).toBeVisible();
+  await expect(
+    page.getByText(/recorded, not sent: no email provider yet/),
+  ).toBeVisible();
+  await expect(page.getByText(/sent to pay@northstar\.test/)).toHaveCount(0);
+});

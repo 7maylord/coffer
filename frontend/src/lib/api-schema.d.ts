@@ -414,6 +414,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/orgs/{orgId}/invoices/draft-from-text": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Draft invoice fields from one sentence; an unverified proposal that creates nothing (ADR-0029) */
+    post: operations["Invoice.draftFromText"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/orgs/{orgId}/invoices/{invoiceId}": {
     parameters: {
       query?: never;
@@ -430,6 +447,23 @@ export interface paths {
     head?: never;
     /** Edit a draft invoice and replace changed line items */
     patch: operations["Invoice.update"];
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/invoices/{invoiceId}/reminders": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Reminders recorded for an invoice; channel "mock" means nothing was sent (ADR-0029) */
+    get: operations["Invoice.reminders"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/v1/orgs/{orgId}/invoices/{invoiceId}/issue": {
@@ -579,6 +613,23 @@ export interface paths {
     put?: never;
     /** Advance a token-scoped mock payment scenario */
     post: operations["PublicInvoice.poll"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/ai/cfo/reports/latest": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The latest Monday CFO report, also signed into the CFO log (ADR-0029) */
+    get: operations["Automation.latestReport"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2613,6 +2664,32 @@ export interface operations {
       };
     };
   };
+  "Invoice.draftFromText": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          text: string;
+          currency: string;
+        };
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   "Invoice.get": {
     parameters: {
       query?: never;
@@ -2787,6 +2864,36 @@ export interface operations {
               settledAt: string | null;
             }[];
           };
+        };
+      };
+    };
+  };
+  "Invoice.reminders": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        invoiceId: string;
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @enum {string} */
+            kind: "DUE_SOON" | "DUE_TODAY" | "OVERDUE";
+            /** Format: email */
+            recipientEmail: string;
+            channel: string;
+            /** Format: date-time */
+            sentAt: string;
+          }[];
         };
       };
     };
@@ -3402,6 +3509,33 @@ export interface operations {
       };
     };
   };
+  "Automation.latestReport": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            report: {
+              /** Format: date */
+              weekStart: string;
+              payload: Record<string, never>;
+              /** Format: date-time */
+              createdAt: string;
+            } | null;
+          };
+        };
+      };
+    };
+  };
   "Automation.createCfo": {
     parameters: {
       query?: never;
@@ -3672,7 +3806,9 @@ export interface operations {
                 | "DECISION"
                 | "AGENT_DECISION"
                 | "FORECAST"
-                | "BILL_INTAKE";
+                | "BILL_INTAKE"
+                | "INVOICE_DRAFT"
+                | "WEEKLY_REPORT";
               entityId: string;
               payload: Record<string, never>;
               prevHash: string;

@@ -1136,6 +1136,81 @@ const billIntakeSchema = z
   })
   .strict();
 export type BillIntake = z.infer<typeof billIntakeSchema>;
+const invoiceDraftSchema = z
+  .object({
+    currency: z.string(),
+    customer: z
+      .object({ displayName: z.string(), email: z.string().optional() })
+      .strict(),
+    lineItems: z
+      .array(
+        z
+          .object({
+            description: z.string(),
+            amountAtomic: z.string().regex(/^[1-9][0-9]*$/),
+          })
+          .strict(),
+      )
+      .min(1),
+    dueDate: z.string().nullable(),
+    provider: z.string(),
+    model: z.string(),
+    attestationStatus: z.literal("NOT_REQUESTED"),
+    draftId: z.uuid(),
+    logSequence: z.number().int(),
+  })
+  .strict();
+export type InvoiceDraft = z.infer<typeof invoiceDraftSchema>;
+const invoiceRemindersSchema = z.array(
+  z
+    .object({
+      kind: z.enum(["DUE_SOON", "DUE_TODAY", "OVERDUE"]),
+      recipientEmail: z.string(),
+      channel: z.string(),
+      sentAt: z.string(),
+    })
+    .strict(),
+);
+export type InvoiceReminder = z.infer<typeof invoiceRemindersSchema>[number];
+const weeklyReportSchema = z
+  .object({
+    report: z
+      .object({
+        weekStart: z.string(),
+        payload: z.object({
+          weekStart: z.string(),
+          forecast: z
+            .object({
+              assets: z.array(
+                z
+                  .object({
+                    assetId: z.string(),
+                    inflowAtomic: z.string(),
+                    outflowAtomic: z.string(),
+                    netAtomic: z.string(),
+                  })
+                  .passthrough(),
+              ),
+            })
+            .passthrough(),
+          overdueInvoices: z.object({
+            count: z.number().int(),
+            byAsset: z.array(
+              z.object({ assetId: z.string(), amountAtomic: z.string() }),
+            ),
+          }),
+          billsWaitingOnOwner: z.number().int(),
+          remindersLastWeek: z.number().int(),
+        }),
+        createdAt: z.string(),
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+export type WeeklyReport = NonNullable<
+  z.infer<typeof weeklyReportSchema>["report"]
+>;
 export type VaultInvoice = z.infer<typeof vaultInvoiceSchema>;
 export type PayableInvoice = z.infer<typeof payableInvoiceSchema>;
 export type CreateBillInput = {
@@ -1465,6 +1540,27 @@ export const cofferApi = {
       cashForecastSchema,
       { method: "POST" },
       true,
+    ),
+  latestWeeklyReport: (organizationId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/ai/cfo/reports/latest`,
+      weeklyReportSchema,
+    ),
+  /** ADR-0029: an unverified draft from one sentence; creates nothing. */
+  draftInvoiceFromText: (
+    organizationId: string,
+    input: { text: string; currency: string },
+  ) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/invoices/draft-from-text`,
+      invoiceDraftSchema,
+      { method: "POST", body: JSON.stringify(input) },
+      true,
+    ),
+  invoiceReminders: (organizationId: string, invoiceId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/invoices/${encodeURIComponent(invoiceId)}/reminders`,
+      invoiceRemindersSchema,
     ),
   cfoLog: (organizationId: string) =>
     request(

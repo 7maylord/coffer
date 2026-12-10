@@ -11,6 +11,7 @@ import {
   cofferApi,
   type CreateInvoiceInput,
   type Invoice,
+  type InvoiceReminder,
   type VaultInvoice,
   type VaultOverview,
 } from "@/lib/coffer-api";
@@ -93,6 +94,9 @@ export function AuthenticatedInvoices() {
   const [error, setError] = useState("");
   const [vault, setVault] = useState<VaultOverview | null>(null);
   const [onChain, setOnChain] = useState<Record<string, VaultInvoice>>({});
+  const [sentence, setSentence] = useState("");
+  const [draftNote, setDraftNote] = useState("");
+  const [reminders, setReminders] = useState<InvoiceReminder[]>([]);
   const organizationId = currentOrganization?.id;
   // Invoices in the vault's asset are paid on chain straight into the vault, so the vault is their recipient.
   const vaultAsset = vault?.binding?.assetId ?? null;
@@ -104,6 +108,55 @@ export function AuthenticatedInvoices() {
     : false;
   const selected =
     invoices.find((invoice) => invoice.id === selectedId) ?? null;
+
+  useEffect(() => {
+    if (!organizationId || !selectedId) return;
+    let active = true;
+    cofferApi
+      .invoiceReminders(organizationId, selectedId)
+      .then((rows) => active && setReminders(rows))
+      .catch(() => active && setReminders([]));
+    return () => {
+      active = false;
+    };
+  }, [organizationId, selectedId]);
+
+  // ADR-0029: fills the create form from one sentence. The person checks it and saves a draft.
+  const draftFromSentence = async () => {
+    if (!organizationId || !sentence.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const draft = await cofferApi.draftInvoiceFromText(organizationId, {
+        text: sentence.trim(),
+        currency: values.currency,
+      });
+      // The form holds one line: several lines become one, with the exact integer sum.
+      const total = draft.lineItems
+        .reduce((sum, item) => sum + BigInt(item.amountAtomic), 0n)
+        .toString();
+      setValues({
+        ...values,
+        customer: draft.customer.displayName,
+        email: draft.customer.email ?? "",
+        description: draft.lineItems.map((item) => item.description).join("; "),
+        amount: formatAtomic(total, decimalsFor(values.currency)).replaceAll(
+          ",",
+          "",
+        ),
+        dueDate: draft.dueDate?.slice(0, 10) ?? values.dueDate,
+      });
+      setDraftNote(
+        draft.lineItems.length > 1
+          ? `AI suggestion, not verified: ${draft.lineItems.length} lines were combined into one. Check every field.`
+          : "AI suggestion, not verified. Check every field before saving.",
+      );
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
   const token = selected ? storedToken(selected.id) : null;
 
   const load = async () => {
@@ -287,6 +340,8 @@ export function AuthenticatedInvoices() {
                 setSelectedId(null);
                 setEditor("create");
                 setError("");
+                setSentence("");
+                setDraftNote("");
               }}
             >
               <Icon name="plus" size={17} /> Create invoice
@@ -372,6 +427,28 @@ export function AuthenticatedInvoices() {
           close={() => setEditor(null)}
         >
           <span className="eyebrow">EXACT AMOUNTS</span>
+          {editor === "create" && (
+            <div className="form-stack">
+              <label>
+                Describe it in one sentence
+                <textarea
+                  maxLength={500}
+                  value={sentence}
+                  onChange={(event) => setSentence(event.target.value)}
+                  placeholder="Bill Bolu Foods 1200 for catering, due 31 December"
+                />
+              </label>
+              <button
+                className="button"
+                type="button"
+                disabled={busy || !sentence.trim()}
+                onClick={() => void draftFromSentence()}
+              >
+                Draft with AI
+              </button>
+              {draftNote && <p role="status">{draftNote}</p>}
+            </div>
+          )}
           <form className="form-stack" onSubmit={(event) => void submit(event)}>
             <div className="form-grid">
               <label>
@@ -592,6 +669,22 @@ export function AuthenticatedInvoices() {
                 ))
               ) : (
                 <p>No payment attempts yet.</p>
+              )}
+              <span className="eyebrow">REMINDERS</span>
+              {reminders.length ? (
+                reminders.map((reminder) => (
+                  <div className="attempt-row" key={reminder.kind}>
+                    <span>{reminder.kind.replaceAll("_", " ")}</span>
+                    <small>
+                      {new Date(reminder.sentAt).toLocaleString()} ·{" "}
+                      {reminder.channel === "mock"
+                        ? "recorded, not sent: no email provider yet"
+                        : `sent to ${reminder.recipientEmail}`}
+                    </small>
+                  </div>
+                ))
+              ) : (
+                <p>No reminders yet.</p>
               )}
             </aside>
           </div>

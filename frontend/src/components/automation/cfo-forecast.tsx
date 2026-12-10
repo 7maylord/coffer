@@ -8,6 +8,7 @@ import {
   cofferApi,
   type CashForecast,
   type CfoLog,
+  type WeeklyReport,
 } from "@/lib/coffer-api";
 import { formatAtomic } from "@/lib/atomic";
 
@@ -33,8 +34,20 @@ export function CfoForecast({
 }) {
   const [forecast, setForecast] = useState<CashForecast | null>(null);
   const [log, setLog] = useState<CfoLog | null>(null);
+  const [report, setReport] = useState<WeeklyReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    cofferApi
+      .latestWeeklyReport(organizationId)
+      .then((result) => active && setReport(result.report))
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [organizationId]);
 
   useEffect(() => {
     if (!canReadLog) return;
@@ -77,6 +90,30 @@ export function CfoForecast({
         )}
       </div>
       <StateToast id="cfo-forecast-error" message={error} />
+      {report && (
+        <div aria-label="Monday CFO report" role="region">
+          <strong>Monday report · week of {report.weekStart}</strong>
+          <ul>
+            {report.payload.forecast.assets.map((asset) => (
+              <li key={asset.assetId}>
+                {asset.assetId}: next 7 days net {amount(asset.netAtomic)}
+              </li>
+            ))}
+            <li>
+              Overdue invoices: {report.payload.overdueInvoices.count}
+              {report.payload.overdueInvoices.byAsset.map(
+                (row) => ` · ${amount(row.amountAtomic)} ${row.assetId}`,
+              )}
+            </li>
+            <li>
+              Bills waiting on the owner: {report.payload.billsWaitingOnOwner}
+            </li>
+            <li>
+              Reminders recorded last week: {report.payload.remindersLastWeek}
+            </li>
+          </ul>
+        </div>
+      )}
       {log && verdict && (
         <p className="api-empty" data-testid="cfo-log-status">
           {!verdict.ok

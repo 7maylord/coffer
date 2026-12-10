@@ -539,7 +539,48 @@ test("CFO forecast shows exact daily amounts and the signed log state", async ({
     },
   );
 
+  await page.route(
+    `**/api/coffer/v1/orgs/${orgId}/ai/cfo/reports/latest`,
+    (route) =>
+      route.fulfill({
+        status: 200,
+        json: {
+          report: {
+            weekStart: "2026-12-07",
+            createdAt: "2026-12-07T08:00:00.000Z",
+            payload: {
+              weekStart: "2026-12-07",
+              forecast: {
+                assets: [
+                  {
+                    assetId: "mock:celo:usdc",
+                    inflowAtomic: "0",
+                    outflowAtomic: "2500000",
+                    netAtomic: "-2500000",
+                  },
+                ],
+              },
+              overdueInvoices: {
+                count: 2,
+                byAsset: [
+                  { assetId: "mock:celo:usdc", amountAtomic: "1234500000" },
+                ],
+              },
+              billsWaitingOnOwner: 3,
+              remindersLastWeek: 4,
+            },
+          },
+        },
+      }),
+  );
   await page.goto("/cfo");
+  const report = page.getByRole("region", { name: "Monday CFO report" });
+  await expect(report).toContainText("week of 2026-12-07");
+  await expect(report).toContainText("next 7 days net −2.5");
+  await expect(report).toContainText(
+    "Overdue invoices: 2 · 1,234.5 mock:celo:usdc",
+  );
+  await expect(report).toContainText("Bills waiting on the owner: 3");
   await expect(page.getByTestId("cfo-log-status")).toHaveText(
     "CFO log verified: 3 entries, signed by 0xabab…abab.",
   );
