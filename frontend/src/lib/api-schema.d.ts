@@ -1335,6 +1335,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/orgs/{orgId}/treasury/buckets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the treasury buckets and operating money of a cash account */
+    get: operations["TreasuryWorkflow.bucketSummary"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/treasury/buckets/{code}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set a treasury bucket (RESERVE is the floor); 0 removes it */
+    put: operations["TreasuryWorkflow.setBucket"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/orgs/{orgId}/treasury": {
     parameters: {
       query?: never;
@@ -3632,11 +3666,16 @@ export interface operations {
                 inflowAtomic: string;
                 outflowAtomic: string;
                 netAtomic: string;
+                closingAtomic: string | null;
               }[];
               inflowAtomic: string;
               outflowAtomic: string;
               netAtomic: string;
               undatedOutflowAtomic: string;
+              openingAtomic: string | null;
+              floorAtomic: string | null;
+              /** Format: date */
+              floorBreachDate: string | null;
             }[];
             invoiceIds: string[];
             billIds: string[];
@@ -3808,7 +3847,8 @@ export interface operations {
                 | "FORECAST"
                 | "BILL_INTAKE"
                 | "INVOICE_DRAFT"
-                | "WEEKLY_REPORT";
+                | "WEEKLY_REPORT"
+                | "TREASURY_BUCKET";
               entityId: string;
               payload: Record<string, never>;
               prevHash: string;
@@ -5498,6 +5538,85 @@ export interface operations {
             status: "QUEUED";
             /** Format: date-time */
             createdAt: string;
+          };
+        };
+      };
+    };
+  };
+  "TreasuryWorkflow.bucketSummary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            accountId: string;
+            assetId: string;
+            postedAtomic: string;
+            reservedAtomic: string;
+            bucketedAtomic: string;
+            reserveFloorAtomic: string;
+            operatingAtomic: string;
+            buckets: {
+              code: string;
+              name: string;
+              amountAtomic: string;
+            }[];
+          };
+        };
+      };
+    };
+  };
+  "TreasuryWorkflow.setBucket": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        code: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** Format: uuid */
+          accountId: string;
+          name: string;
+          amountAtomic: string;
+        };
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            accountId: string;
+            assetId: string;
+            postedAtomic: string;
+            reservedAtomic: string;
+            bucketedAtomic: string;
+            reserveFloorAtomic: string;
+            operatingAtomic: string;
+            buckets: {
+              code: string;
+              name: string;
+              amountAtomic: string;
+            }[];
           };
         };
       };

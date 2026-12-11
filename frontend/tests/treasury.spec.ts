@@ -308,3 +308,59 @@ test("policy denial leaves the proposed split uncreated", async ({ page }) => {
     page.getByText("No treasury split has been proposed."),
   ).toBeVisible();
 });
+
+const buckets = (reserve: string, operating: string) => ({
+  accountId,
+  assetId: "mock:celo:usdc",
+  postedAtomic: "10000000000",
+  reservedAtomic: "0",
+  bucketedAtomic: reserve,
+  reserveFloorAtomic: reserve,
+  operatingAtomic: operating,
+  buckets:
+    reserve === "0"
+      ? []
+      : [{ code: "RESERVE", name: "Reserve", amountAtomic: reserve }],
+});
+
+test("setting a reserve shrinks operating money and sends exact atomic units", async ({
+  page,
+}) => {
+  let body: Record<string, unknown> | null = null;
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/treasury`, (route) =>
+    route.fulfill({ status: 200, json: workspace([]) }),
+  );
+  await page.route(
+    `**/api/coffer/v1/orgs/${orgId}/treasury/buckets?accountId=${accountId}`,
+    (route) =>
+      route.fulfill({ status: 200, json: buckets("0", "10000000000") }),
+  );
+  await page.route(
+    `**/api/coffer/v1/orgs/${orgId}/treasury/buckets/RESERVE`,
+    async (route) => {
+      expect(route.request().method()).toBe("PUT");
+      expect(route.request().headers()["x-csrf-token"]).toBe("c".repeat(43));
+      body = await route.request().postDataJSON();
+      await route.fulfill({
+        status: 200,
+        json: buckets("2500000001", "7499999999"),
+      });
+    },
+  );
+
+  await page.goto("/treasury");
+  const panel = page.getByRole("region", { name: "Treasury buckets" });
+  await expect(panel.getByTestId("operating-balance")).toContainText(
+    "Operating: 10,000",
+  );
+  await panel.getByLabel("Amount (0 removes)").fill("2500.000001");
+  await panel.getByRole("button", { name: "Set bucket" }).click();
+  await expect(panel.getByTestId("operating-balance")).toContainText(
+    "Operating: 7,499.999999",
+  );
+  expect(body).toEqual({
+    accountId,
+    name: "Reserve",
+    amountAtomic: "2500000001",
+  });
+});

@@ -485,6 +485,7 @@ test("CFO forecast shows exact daily amounts and the signed log state", async ({
     inflowAtomic: inflow,
     outflowAtomic: outflow,
     netAtomic: net,
+    closingAtomic: "1",
   });
   let forecastRequests = 0;
   await page.route(`**/api/coffer/v1/orgs/${orgId}/ai/cfo/workspace`, (route) =>
@@ -528,6 +529,9 @@ test("CFO forecast shows exact daily amounts and the signed log state", async ({
               outflowAtomic: "3000000",
               netAtomic: "-1999999",
               undatedOutflowAtomic: "500000",
+              openingAtomic: "2000000",
+              floorAtomic: "1000000",
+              floorBreachDate: "2026-12-10",
             },
           ],
           invoiceIds: [invoiceId],
@@ -591,4 +595,8 @@ test("CFO forecast shows exact daily amounts and the signed log state", async ({
   await expect(table.getByRole("cell", { name: "1.000001" })).toBeVisible();
   await expect(table.getByRole("cell", { name: "−1.999999" })).toBeVisible();
   await expect(table).toContainText("0.5 in bills with no due date");
+  // ADR-0030: the day cash dips into the reserve must be visible, not buried.
+  await expect(page.getByTestId("floor-breach")).toContainText(
+    "below the 1 set aside in buckets on 2026-12-10",
+  );
 });

@@ -475,6 +475,7 @@ const cashForecastSchema = z
                 inflowAtomic: atomicString,
                 outflowAtomic: atomicString,
                 netAtomic: atomicString,
+                closingAtomic: atomicString.nullable(),
               })
               .strict(),
           ),
@@ -482,6 +483,9 @@ const cashForecastSchema = z
           outflowAtomic: atomicString,
           netAtomic: atomicString,
           undatedOutflowAtomic: atomicString,
+          openingAtomic: atomicString.nullable(),
+          floorAtomic: atomicString.nullable(),
+          floorBreachDate: z.string().nullable(),
         })
         .strict(),
     ),
@@ -1172,6 +1176,27 @@ const invoiceRemindersSchema = z.array(
     .strict(),
 );
 export type InvoiceReminder = z.infer<typeof invoiceRemindersSchema>[number];
+const treasuryBucketsSchema = z
+  .object({
+    accountId: z.uuid(),
+    assetId: z.string(),
+    postedAtomic: atomicString,
+    reservedAtomic: atomicString,
+    bucketedAtomic: atomicString,
+    reserveFloorAtomic: atomicString,
+    operatingAtomic: atomicString,
+    buckets: z.array(
+      z
+        .object({
+          code: z.string(),
+          name: z.string(),
+          amountAtomic: atomicString,
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type TreasuryBuckets = z.infer<typeof treasuryBucketsSchema>;
 const weeklyReportSchema = z
   .object({
     report: z
@@ -1188,6 +1213,8 @@ const weeklyReportSchema = z
                     inflowAtomic: z.string(),
                     outflowAtomic: z.string(),
                     netAtomic: z.string(),
+                    // Reports written before ADR-0030 have no floor.
+                    floorBreachDate: z.string().nullable().optional(),
                   })
                   .passthrough(),
               ),
@@ -1433,6 +1460,22 @@ export const cofferApi = {
       `/v1/public/invoices/${encodeURIComponent(publicToken)}/payments/${encodeURIComponent(paymentId)}/poll`,
       publicPaymentSchema,
       { method: "POST" },
+    ),
+  treasuryBuckets: (organizationId: string, accountId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/treasury/buckets?accountId=${encodeURIComponent(accountId)}`,
+      treasuryBucketsSchema,
+    ),
+  setTreasuryBucket: (
+    organizationId: string,
+    code: string,
+    input: { accountId: string; name: string; amountAtomic: string },
+  ) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/treasury/buckets/${encodeURIComponent(code)}`,
+      treasuryBucketsSchema,
+      { method: "PUT", body: JSON.stringify(input) },
+      true,
     ),
   treasuryWorkspace: (organizationId: string) =>
     request(

@@ -18,6 +18,7 @@ import {
   type TreasuryWorkspace,
 } from "@/lib/coffer-api";
 import { formatAtomic, parseAtomic } from "@/lib/atomic";
+import { TreasuryBuckets } from "./treasury-buckets";
 import {
   canApproveTreasuryProposal,
   canCreateTreasuryProposal,
@@ -472,6 +473,16 @@ function TreasuryJourney({ view }: { view: View }) {
                 </p>
               )}
             </section>
+
+            {organizationId && workspace && (
+              <TreasuryBuckets
+                organizationId={organizationId}
+                accounts={workspace.accounts.filter(
+                  (account) => account.accountType === "ASSET",
+                )}
+                canManage={Boolean(role && canManageTreasuryPolicy(role))}
+              />
+            )}
 
             <aside className="panel treasury-policy-card">
               <span className="eyebrow">ACTIVE POLICY</span>

@@ -97,6 +97,8 @@ export function CfoForecast({
             {report.payload.forecast.assets.map((asset) => (
               <li key={asset.assetId}>
                 {asset.assetId}: next 7 days net {amount(asset.netAtomic)}
+                {asset.floorBreachDate &&
+                  ` · cash falls into the buckets on ${asset.floorBreachDate}`}
               </li>
             ))}
             <li>
@@ -137,6 +139,13 @@ export function CfoForecast({
               {asset.assetId}: net {amount(asset.netAtomic)}
               {asset.undatedOutflowAtomic !== "0" &&
                 `, plus ${amount(asset.undatedOutflowAtomic)} in bills with no due date`}
+              {asset.floorBreachDate && (
+                <strong data-testid="floor-breach">
+                  {" "}
+                  · Cash falls below the {amount(asset.floorAtomic ?? "0")} set
+                  aside in buckets on {asset.floorBreachDate}
+                </strong>
+              )}
             </caption>
             <thead>
               <tr>
@@ -144,6 +153,7 @@ export function CfoForecast({
                 <th scope="col">In</th>
                 <th scope="col">Out</th>
                 <th scope="col">Net</th>
+                {asset.openingAtomic !== null && <th scope="col">Closing</th>}
               </tr>
             </thead>
             <tbody>
@@ -153,6 +163,9 @@ export function CfoForecast({
                   <td>{amount(day.inflowAtomic)}</td>
                   <td>{amount(day.outflowAtomic)}</td>
                   <td>{amount(day.netAtomic)}</td>
+                  {day.closingAtomic !== null && (
+                    <td>{amount(day.closingAtomic)}</td>
+                  )}
                 </tr>
               ))}
             </tbody>
