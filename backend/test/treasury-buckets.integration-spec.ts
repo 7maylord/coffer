@@ -7,6 +7,7 @@ import {
 } from '../src/automation/cfo-log.js';
 import { parseEnvironment } from '../src/config/env.js';
 import { TreasuryBuckets } from '../src/treasury/buckets.js';
+import { PrismaAutomationStore } from '../src/automation/prisma-automation.store.js';
 import { LedgerService } from '../src/treasury/ledger.service.js';
 import { InsufficientFundsError } from '../src/treasury/ledger.types.js';
 import { PrismaLedgerStore } from '../src/treasury/prisma-ledger.store.js';
@@ -26,7 +27,7 @@ describe('treasury buckets', () => {
   });
 
   /** A business with 1000 posted to CASH and a 600 RESERVE bucket on it. */
-  async function fixture() {
+  async function fixture(cashCode = 'CASH') {
     const suffix = randomUUID().slice(0, 8);
     const { id: organizationId } = await prisma.organization.create({
       data: { slug: `buckets-${suffix}`, name: 'Buckets Fixture' },
@@ -39,7 +40,7 @@ describe('treasury buckets', () => {
         name: code,
         accountType,
       });
-    const cash = await account('CASH', LedgerAccountType.ASSET);
+    const cash = await account(cashCode, LedgerAccountType.ASSET);
     const equity = await account('FUNDING', LedgerAccountType.EQUITY);
     await ledger.post({
       organizationId,
@@ -78,7 +79,10 @@ describe('treasury buckets', () => {
     return { organizationId, cashId: cash.id, reserve };
   }
 
+  const automation = new PrismaAutomationStore(environment);
+
   afterAll(async () => {
+    await automation.onModuleDestroy();
     await buckets.onModuleDestroy();
     await store.onModuleDestroy();
     await prisma.$disconnect();
@@ -196,5 +200,22 @@ describe('treasury buckets', () => {
     await expect(
       buckets.summary(attacker.organizationId, victim.cashId),
     ).rejects.toThrow('Ledger account not found');
+  });
+
+  it('gives the forecast and the CFO the vault balance and its buckets', async () => {
+    const { organizationId, cashId, reserve } = await fixture('VAULT_CASH');
+    await reserve('100');
+    const { cash } = await automation.forecastItems(organizationId);
+    expect(cash).toEqual([{ assetId, openingAtomic: 900n, floorAtomic: 600n }]);
+    await expect(
+      automation.operatingBalance(organizationId, cashId),
+    ).resolves.toMatchObject({
+      operatingAtomic: '300',
+      reserveFloorAtomic: '600',
+    });
+    const other = await fixture();
+    await expect(
+      automation.operatingBalance(other.organizationId, cashId),
+    ).resolves.toBeNull();
   });
 });

@@ -203,6 +203,7 @@ describeDatabase('automation persistence invariants', () => {
     await expect(store.forecastItems(organizationId)).resolves.toEqual({
       invoices: [],
       bills: [],
+      cash: [],
     });
     await prisma.invoice.update({
       where: { id: invoiceId },
@@ -215,6 +216,7 @@ describeDatabase('automation persistence invariants', () => {
     await expect(store.forecastItems(otherOrganizationId)).resolves.toEqual({
       invoices: [],
       bills: [],
+      cash: [],
     });
     const forecast = forecastCash(new Date(), items.invoices, items.bills);
     const entry = await store.logForecast({

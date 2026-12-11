@@ -118,6 +118,10 @@ function store(overrides: Partial<AutomationStore> = {}) {
     purchaseForOffer: vi.fn().mockResolvedValue(null),
     purchases: vi.fn().mockResolvedValue([]),
     completePurchase: vi.fn(),
+    operatingBalance: vi.fn().mockResolvedValue({
+      operatingAtomic: '1000000',
+      reserveFloorAtomic: '500',
+    }),
     ...overrides,
   } as unknown as AutomationStore;
 }
@@ -302,6 +306,43 @@ describe('AutomationService CFO proposals', () => {
     expect(test.store.createCfoProposal).not.toHaveBeenCalled();
   });
 
+  // ADR-0030: the reserve floor is a hard limit, not a hint to the model.
+  it.each([
+    [
+      'more than operating money',
+      { operatingAtomic: '999999', reserveFloorAtomic: '1' },
+    ],
+    ['an account outside this business', null],
+  ])(
+    'refuses a proposal for %s before the model runs',
+    async (_label, balance) => {
+      const ai = inference();
+      const test = fixture({
+        inference: ai,
+        store: store({ operatingBalance: vi.fn().mockResolvedValue(balance) }),
+      });
+      await expect(
+        test.service.createCfoProposal(organizationId, actorUserId, cfoRequest),
+      ).rejects.toMatchObject({ code: 'AUTOMATION_INVALID_INPUT' });
+      expect(ai.infer).not.toHaveBeenCalled();
+    },
+  );
+
+  it('tells the model the operating total and the reserve floor', async () => {
+    const ai = inference();
+    await fixture({ inference: ai }).service.createCfoProposal(
+      organizationId,
+      actorUserId,
+      cfoRequest,
+    );
+    expect(ai.infer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operatingAtomic: '1000000',
+        reserveFloorAtomic: '500',
+      }),
+    );
+  });
+
   it('rejects missing or cross-asset supporting records before inference', async () => {
     const ai = inference();
     const test = fixture({
@@ -363,6 +404,8 @@ describe('AutomationService CFO proposals', () => {
       expect.objectContaining({
         reference: `cfo:${proposal.id}`,
         amountAtomic: '1000000',
+        // ADR-0030: a floor raised after the proposal must still block the approval.
+        respectBuckets: true,
       }),
     );
   });

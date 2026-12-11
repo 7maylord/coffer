@@ -6,6 +6,13 @@ export type ForecastItem = {
   dueAt: Date | null;
 };
 
+/** ADR-0030: available cash now and the money set aside in buckets, per asset. */
+export type CashPosition = {
+  assetId: string;
+  openingAtomic: bigint;
+  floorAtomic: bigint;
+};
+
 export type CashForecast = {
   from: string; // UTC date of day 0
   days: number;
@@ -16,12 +23,18 @@ export type CashForecast = {
       inflowAtomic: string;
       outflowAtomic: string;
       netAtomic: string;
+      /** Opening plus net so far; null without a cash position. */
+      closingAtomic: string | null;
     }[];
     inflowAtomic: string;
     outflowAtomic: string;
     netAtomic: string;
     /** Unpaid bills with no due date: owed, but not placed on a day. */
     undatedOutflowAtomic: string;
+    openingAtomic: string | null;
+    floorAtomic: string | null;
+    /** First day the closing balance falls below a non-zero floor. */
+    floorBreachDate: string | null;
   }[];
   invoiceIds: string[];
   billIds: string[];
@@ -38,6 +51,7 @@ export function forecastCash(
   invoices: ForecastItem[],
   bills: ForecastItem[],
   days = 7,
+  cash: CashPosition[] = [],
 ): CashForecast {
   const start = Math.floor(now.getTime() / DAY_MS) * DAY_MS;
   const day = (dueAt: Date) =>
@@ -58,6 +72,10 @@ export function forecastCash(
     }
     return entry;
   };
+  const positions = new Map(
+    cash.map((position) => [position.assetId, position]),
+  );
+  for (const position of cash) forAsset(position.assetId);
   const invoiceIds: string[] = [];
   const billIds: string[] = [];
   for (const invoice of invoices) {
@@ -79,19 +97,42 @@ export function forecastCash(
     days,
     assets: [...totals.entries()]
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([assetId, { inflow, outflow, undated }]) => ({
-        assetId,
-        days: inflow.map((value, index) => ({
-          date: new Date(start + index * DAY_MS).toISOString().slice(0, 10),
-          inflowAtomic: value.toString(),
-          outflowAtomic: outflow[index]!.toString(),
-          netAtomic: (value - outflow[index]!).toString(),
-        })),
-        inflowAtomic: sum(inflow).toString(),
-        outflowAtomic: sum(outflow).toString(),
-        netAtomic: (sum(inflow) - sum(outflow)).toString(),
-        undatedOutflowAtomic: undated.toString(),
-      })),
+      .map(([assetId, { inflow, outflow, undated }]) => {
+        const position = positions.get(assetId);
+        // ponytail: undated bills are left out of the closing balance; they have no day.
+        let closing = position?.openingAtomic ?? 0n;
+        let floorBreachDate: string | null = null;
+        const dayRows = inflow.map((value, index) => {
+          const date = new Date(start + index * DAY_MS)
+            .toISOString()
+            .slice(0, 10);
+          closing += value - outflow[index]!;
+          if (
+            position &&
+            position.floorAtomic > 0n &&
+            closing < position.floorAtomic
+          )
+            floorBreachDate ??= date;
+          return {
+            date,
+            inflowAtomic: value.toString(),
+            outflowAtomic: outflow[index]!.toString(),
+            netAtomic: (value - outflow[index]!).toString(),
+            closingAtomic: position ? closing.toString() : null,
+          };
+        });
+        return {
+          assetId,
+          days: dayRows,
+          inflowAtomic: sum(inflow).toString(),
+          outflowAtomic: sum(outflow).toString(),
+          netAtomic: (sum(inflow) - sum(outflow)).toString(),
+          undatedOutflowAtomic: undated.toString(),
+          openingAtomic: position?.openingAtomic.toString() ?? null,
+          floorAtomic: position?.floorAtomic.toString() ?? null,
+          floorBreachDate,
+        };
+      }),
     invoiceIds: invoiceIds.sort(),
     billIds: billIds.sort(),
   };

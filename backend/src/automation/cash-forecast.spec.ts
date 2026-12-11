@@ -26,6 +26,7 @@ describe('forecastCash', () => {
       inflowAtomic: '9007199254740993',
       outflowAtomic: '1',
       netAtomic: '9007199254740992',
+      closingAtomic: null,
     });
     expect(usdc!.days).toHaveLength(7);
   });
@@ -65,5 +66,43 @@ describe('forecastCash', () => {
       ['celo:usdc', '1'],
       ['mock:base:usdc', '2'],
     ]);
+  });
+
+  // ADR-0030: the CFO re-plans around the reserve, so the forecast must say
+  // which day the balance would start eating into it.
+  it('carries the opening balance day to day and finds the first day below the floor', () => {
+    const [usdc] = forecastCash(
+      now,
+      [item('in', 50n, at('2026-12-14T00:00:00Z'))],
+      [
+        item('rent', 30n, at('2026-12-11T00:00:00Z')),
+        item('tax', 40n, at('2026-12-12T00:00:00Z')),
+      ],
+      7,
+      [{ assetId: USDC, openingAtomic: 100n, floorAtomic: 60n }],
+    ).assets;
+    expect(usdc!.days.map((d) => d.closingAtomic)).toEqual([
+      '100',
+      '70',
+      '30',
+      '30',
+      '80',
+      '80',
+      '80',
+    ]);
+    // Day 1 closes at 70 (still above 60); day 2 at 30 is the first breach.
+    expect(usdc!.floorBreachDate).toBe('2026-12-12');
+  });
+
+  it('reports no breach without a floor, and shows a cash position with no items', () => {
+    const [usdc] = forecastCash(now, [], [], 7, [
+      { assetId: USDC, openingAtomic: 5n, floorAtomic: 0n },
+    ]).assets;
+    expect(usdc).toMatchObject({
+      openingAtomic: '5',
+      floorAtomic: '0',
+      floorBreachDate: null,
+    });
+    expect(usdc!.days[6]!.closingAtomic).toBe('5');
   });
 });

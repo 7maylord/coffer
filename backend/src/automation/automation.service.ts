@@ -115,9 +115,25 @@ export class AutomationService {
         'Supporting records are missing, cross-tenant, or use another asset',
       );
     }
+    // ADR-0030: refuse before the model runs if this would dip into a bucket.
+    const balance = await this.store.operatingBalance(
+      organizationId,
+      normalized.sourceAccountId,
+    );
+    if (
+      !balance ||
+      BigInt(normalized.maximumAmountAtomic) > BigInt(balance.operatingAtomic)
+    ) {
+      throw new AutomationError(
+        'AUTOMATION_INVALID_INPUT',
+        'Amount is more than the operating money left after treasury buckets',
+      );
+    }
     const scopedInput: CfoInferenceInput = {
       assetId: normalized.assetId,
       maximumAmountAtomic: normalized.maximumAmountAtomic,
+      operatingAtomic: balance.operatingAtomic,
+      reserveFloorAtomic: balance.reserveFloorAtomic,
       allowedCategories: normalized.allowedCategories,
       records,
     };
@@ -209,8 +225,9 @@ export class AutomationService {
     actorUserId: string,
     now = new Date(),
   ) {
-    const { invoices, bills } = await this.store.forecastItems(organizationId);
-    const forecast = forecastCash(now, invoices, bills);
+    const { invoices, bills, cash } =
+      await this.store.forecastItems(organizationId);
+    const forecast = forecastCash(now, invoices, bills, 7, cash);
     const entry = await this.store.logForecast({
       organizationId,
       actorUserId,
@@ -270,6 +287,7 @@ export class AutomationService {
       reference: `cfo:${proposal.id}`,
       amountAtomic: proposal.maximumAmountAtomic,
       expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60_000),
+      respectBuckets: true, // ADR-0030: a raised floor wins over an older proposal
     });
     return this.store.decideCfoProposal({
       organizationId,

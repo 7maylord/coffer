@@ -5116,7 +5116,10 @@
                           "inflowAtomic",
                           "outflowAtomic",
                           "netAtomic",
-                          "undatedOutflowAtomic"
+                          "undatedOutflowAtomic",
+                          "openingAtomic",
+                          "floorAtomic",
+                          "floorBreachDate"
                         ],
                         "properties": {
                           "assetId": {
@@ -5131,7 +5134,8 @@
                                 "date",
                                 "inflowAtomic",
                                 "outflowAtomic",
-                                "netAtomic"
+                                "netAtomic",
+                                "closingAtomic"
                               ],
                               "properties": {
                                 "date": {
@@ -5148,6 +5152,13 @@
                                 },
                                 "netAtomic": {
                                   "type": "string",
+                                  "pattern": "^-?[0-9]+$"
+                                },
+                                "closingAtomic": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ],
                                   "pattern": "^-?[0-9]+$"
                                 }
                               }
@@ -5168,6 +5179,27 @@
                           "undatedOutflowAtomic": {
                             "type": "string",
                             "pattern": "^-?[0-9]+$"
+                          },
+                          "openingAtomic": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^-?[0-9]+$"
+                          },
+                          "floorAtomic": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "pattern": "^-?[0-9]+$"
+                          },
+                          "floorBreachDate": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date"
                           }
                         }
                       }

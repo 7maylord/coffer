@@ -74,7 +74,8 @@ export class WeeklyReportSweep implements OnModuleDestroy {
     now: Date,
   ) {
     const today = new Date(Math.floor(now.getTime() / DAY_MS) * DAY_MS);
-    const { invoices, bills } = await this.store.forecastItems(organizationId);
+    const { invoices, bills, cash } =
+      await this.store.forecastItems(organizationId);
     const overdue = invoices.filter(
       (invoice) => invoice.dueAt && invoice.dueAt < today,
     );
@@ -98,7 +99,7 @@ export class WeeklyReportSweep implements OnModuleDestroy {
         },
       }),
     ]);
-    const forecast = forecastCash(now, invoices, bills);
+    const forecast = forecastCash(now, invoices, bills, 7, cash);
     const payload = {
       weekStart: weekStart.toISOString().slice(0, 10),
       forecast: { ...forecast, invoiceIds: undefined, billIds: undefined },

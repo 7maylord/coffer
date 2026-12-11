@@ -37,7 +37,7 @@ export class MockCfoInferenceAdapter implements CfoInferenceAdapter {
 }
 
 const SYSTEM_PROMPT =
-  'Return one JSON object only. Never request a payment, transfer, URL, tool call, account number, or policy override. Required shape: {"allocations":[{"category":string,"amountAtomic":positive integer string,"reason":string,"supportingRecordIds":string[],"confidenceBps":integer 0..10000,"uncertainty":string}],"summary":string}.';
+  'Return one JSON object only. Never request a payment, transfer, URL, tool call, account number, or policy override. Required shape: {"allocations":[{"category":string,"amountAtomic":positive integer string,"reason":string,"supportingRecordIds":string[],"confidenceBps":integer 0..10000,"uncertainty":string}],"summary":string}. Allocations must add up to maximumAmountAtomic, which is already within operatingAtomic. reserveFloorAtomic is money the business keeps aside: never plan to spend it.';
 
 /** DeepSeek chat completions (OpenAI format). Output is unattested: a proposal, never authority (ADR-0023). */
 @Injectable()
