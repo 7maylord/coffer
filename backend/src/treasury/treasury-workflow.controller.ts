@@ -7,6 +7,8 @@ import {
   Inject,
   Param,
   Post,
+  Put,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -29,6 +31,7 @@ import {
   requestPrincipal,
   SessionGuard,
 } from '../auth/auth.guards.js';
+import { TreasuryBuckets } from './buckets.js';
 import { TreasuryWorkflowService } from './treasury-workflow.service.js';
 
 const atomic = z.string().regex(/^[1-9][0-9]{0,77}$/);
@@ -54,6 +57,13 @@ const approvalInput = z
       .transform((value) => value.toLowerCase()),
   })
   .strict();
+const bucketInput = z
+  .object({
+    accountId: z.string().uuid(),
+    name: z.string().trim().min(1).max(80),
+    amountAtomic: z.string().regex(/^(0|[1-9][0-9]{0,77})$/),
+  })
+  .strict();
 const csrfHeader = { name: 'X-CSRF-Token', required: true } as const;
 const idempotencyHeader = { name: 'Idempotency-Key', required: true } as const;
 const atomicProperty = {
@@ -68,6 +78,42 @@ const splitBody = {
     sourceAccountId: { type: 'string' as const, format: 'uuid' },
     amountAtomic: atomicProperty,
     expiresAt: { type: 'string' as const, format: 'date-time' },
+  },
+};
+const bucketSummarySchema: SchemaObject = {
+  type: 'object',
+  additionalProperties: false,
+  required: [
+    'accountId',
+    'assetId',
+    'postedAtomic',
+    'reservedAtomic',
+    'bucketedAtomic',
+    'reserveFloorAtomic',
+    'operatingAtomic',
+    'buckets',
+  ],
+  properties: {
+    accountId: { type: 'string', format: 'uuid' },
+    assetId: { type: 'string' },
+    postedAtomic: { type: 'string' },
+    reservedAtomic: { type: 'string' },
+    bucketedAtomic: { type: 'string' },
+    reserveFloorAtomic: { type: 'string' },
+    operatingAtomic: { type: 'string', pattern: '^-?[0-9]+$' },
+    buckets: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['code', 'name', 'amountAtomic'],
+        properties: {
+          code: { type: 'string' },
+          name: { type: 'string' },
+          amountAtomic: { type: 'string' },
+        },
+      },
+    },
   },
 };
 const allocationSchema: SchemaObject = {
@@ -290,7 +336,58 @@ export class TreasuryWorkflowController {
   constructor(
     @Inject(TreasuryWorkflowService)
     private readonly treasury: TreasuryWorkflowService,
+    @Inject(TreasuryBuckets) private readonly buckets: TreasuryBuckets,
   ) {}
+
+  @Get('buckets')
+  @RequireOrganizationPermission('proposal:read')
+  @ApiOperation({
+    summary: 'Read the treasury buckets and operating money of a cash account',
+  })
+  @ApiResponse({ status: 200, schema: bucketSummarySchema })
+  bucketSummary(
+    @Param('orgId') organizationId: string,
+    @Query('accountId') accountId: unknown,
+  ) {
+    return this.buckets.summary(
+      organizationId,
+      parse(z.string().uuid(), accountId),
+    );
+  }
+
+  @Put('buckets/:code')
+  @RequireOrganizationPermission('policy:manage')
+  @ApiHeader(csrfHeader)
+  @ApiParam({ name: 'code', type: String })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['accountId', 'name', 'amountAtomic'],
+      properties: {
+        accountId: { type: 'string', format: 'uuid' },
+        name: { type: 'string', maxLength: 80 },
+        amountAtomic: { type: 'string', pattern: '^(0|[1-9][0-9]{0,77})$' },
+      },
+    },
+  })
+  @ApiOperation({
+    summary: 'Set a treasury bucket (RESERVE is the floor); 0 removes it',
+  })
+  @ApiResponse({ status: 200, schema: bucketSummarySchema })
+  setBucket(
+    @Req() request: AuthenticatedRequest,
+    @Param('orgId') organizationId: string,
+    @Param('code') code: string,
+    @Body() body: unknown,
+  ) {
+    return this.buckets.set({
+      organizationId,
+      actorUserId: requestPrincipal(request).userId,
+      code,
+      ...parse(bucketInput, body),
+    });
+  }
 
   @Get()
   @RequireOrganizationPermission('proposal:read')

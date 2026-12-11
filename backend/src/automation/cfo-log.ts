@@ -11,7 +11,8 @@ export type CfoLogKind =
   | 'FORECAST'
   | 'BILL_INTAKE'
   | 'INVOICE_DRAFT'
-  | 'WEEKLY_REPORT';
+  | 'WEEKLY_REPORT'
+  | 'TREASURY_BUCKET';
 
 export const cfoLogSigner = (key: string | undefined): LocalAccount | null =>
   key ? privateKeyToAccount(key as Hex) : null;

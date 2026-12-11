@@ -83,6 +83,8 @@ describe('generated OpenAPI', () => {
       '/v1/orgs/{orgId}/proposals/{proposalId}/revisions',
       '/v1/orgs/{orgId}/proposals/{proposalId}/verify',
       '/v1/orgs/{orgId}/treasury',
+      '/v1/orgs/{orgId}/treasury/buckets',
+      '/v1/orgs/{orgId}/treasury/buckets/{code}',
       '/v1/orgs/{orgId}/treasury/policy',
       '/v1/orgs/{orgId}/treasury/split-proposals',
       '/v1/orgs/{orgId}/treasury/split-proposals/preview',

@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { JournalSide, LedgerAccountType, PrismaClient } from '@prisma/client';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import {
+  verifyCfoLog,
+  type CfoLogEntryData,
+} from '../src/automation/cfo-log.js';
 import { parseEnvironment } from '../src/config/env.js';
+import { TreasuryBuckets } from '../src/treasury/buckets.js';
 import { LedgerService } from '../src/treasury/ledger.service.js';
 import { InsufficientFundsError } from '../src/treasury/ledger.types.js';
 import { PrismaLedgerStore } from '../src/treasury/prisma-ledger.store.js';
@@ -13,6 +19,11 @@ describe('treasury buckets', () => {
   const store = new PrismaLedgerStore(environment);
   const ledger = new LedgerService(store);
   const assetId = 'mock:celo:usdc';
+  const signingKey = generatePrivateKey();
+  const buckets = new TreasuryBuckets({
+    ...environment,
+    CFO_LOG_SIGNING_KEY: signingKey,
+  });
 
   /** A business with 1000 posted to CASH and a 600 RESERVE bucket on it. */
   async function fixture() {
@@ -68,6 +79,7 @@ describe('treasury buckets', () => {
   }
 
   afterAll(async () => {
+    await buckets.onModuleDestroy();
     await store.onModuleDestroy();
     await prisma.$disconnect();
   });
@@ -99,5 +111,90 @@ describe('treasury buckets', () => {
       where: { id: cashId },
     });
     expect(account.reservedBalanceAtomic.toString()).toBe('300');
+  });
+
+  it('reports operating money as posted minus reserved minus buckets', async () => {
+    const { organizationId, cashId, reserve } = await fixture();
+    await reserve('100');
+    expect(await buckets.summary(organizationId, cashId)).toMatchObject({
+      postedAtomic: '1000',
+      reservedAtomic: '100',
+      bucketedAtomic: '600',
+      reserveFloorAtomic: '600',
+      operatingAtomic: '300',
+    });
+  });
+
+  it('signs every bucket change into the CFO log so floor changes are auditable', async () => {
+    const { organizationId, cashId } = await fixture();
+    const set = (code: string, amountAtomic: string) =>
+      buckets.set({
+        organizationId,
+        actorUserId: randomUUID(),
+        accountId: cashId,
+        code,
+        name: code,
+        amountAtomic,
+      });
+    await set('TAX', '150');
+    const after = await set('RESERVE', '0');
+    expect(after).toMatchObject({
+      bucketedAtomic: '150',
+      reserveFloorAtomic: '0',
+    });
+    const entries = (await prisma.cfoLogEntry.findMany({
+      where: { organizationId },
+      orderBy: { sequence: 'asc' },
+    })) as unknown as CfoLogEntryData[];
+    expect(
+      entries.map((e) => [e.kind, (e.payload as { code: string }).code]),
+    ).toEqual([
+      ['TREASURY_BUCKET', 'TAX'],
+      ['TREASURY_BUCKET', 'RESERVE'],
+    ]);
+    expect(entries[1]!.payload).toMatchObject({
+      previousAtomic: '600',
+      amountAtomic: '0',
+    });
+    expect(
+      await verifyCfoLog(entries, privateKeyToAccount(signingKey).address),
+    ).toMatchObject({ ok: true });
+  });
+
+  it('refuses a bucket above the balance but always allows lowering one', async () => {
+    const { organizationId, cashId } = await fixture();
+    const set = (amountAtomic: string) =>
+      buckets.set({
+        organizationId,
+        actorUserId: randomUUID(),
+        accountId: cashId,
+        code: 'RESERVE',
+        name: 'Reserve',
+        amountAtomic,
+      });
+    await expect(set('1001')).rejects.toThrow(
+      'larger than the account balance',
+    );
+    await expect(set('200')).resolves.toMatchObject({
+      reserveFloorAtomic: '200',
+    });
+  });
+
+  it('cannot set a bucket on another business account', async () => {
+    const victim = await fixture();
+    const attacker = await fixture();
+    await expect(
+      buckets.set({
+        organizationId: attacker.organizationId,
+        actorUserId: randomUUID(),
+        accountId: victim.cashId,
+        code: 'RESERVE',
+        name: 'Reserve',
+        amountAtomic: '1',
+      }),
+    ).rejects.toThrow('Ledger account not found');
+    await expect(
+      buckets.summary(attacker.organizationId, victim.cashId),
+    ).rejects.toThrow('Ledger account not found');
   });
 });
