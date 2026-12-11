@@ -104,7 +104,19 @@ const envSchema = z
     GAS_USDC_TOPUP_ATOMIC: wei('500000'),
     GAS_USDC_ORG_DAILY_CAP_ATOMIC: wei('2000000'),
     GAS_USDC_DAILY_CAP_ATOMIC: wei('20000000'),
-    // ADR-0026: Chainalysis Sanctions Oracle, read-only on Celo mainnet (not deployed on Sepolia).
+    // ADR-0026: Chainalysis Sanctions Oracle stopped updating in March 2026.
+    // Set SANCTIONS_API_URL to opt in to an HTTPS sanctions screening API, or
+    // override SANCTIONS_ORACLE_ADDRESS / SANCTIONS_ORACLE_RPC_URL for another contract.
+    SANCTIONS_API_URL: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      serviceUrl(['https:'])
+        .refine((value) => {
+          const url = new URL(value);
+          return !url.username && !url.password;
+        })
+        .optional(),
+    ),
+    SANCTIONS_API_KEY: optionalSecret,
     SANCTIONS_ORACLE_RPC_URL: serviceUrl(['https:', 'http:']).default(
       'https://forno.celo.org',
     ),

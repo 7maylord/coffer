@@ -33,21 +33,84 @@ const usdcAbi = parseAbi([
   'function isBlacklisted(address account) view returns (bool)',
 ]);
 
+const SANCTIONS_API_TIMEOUT_MS = 5_000;
+
+/**
+ * Queries an HTTPS sanctions API (`GET <base>/v1/check/<address>?only=sanctions`).
+ * Fails closed (throws) on non-HTTPS URLs, embedded credentials, non-2xx responses,
+ * timeouts, incomplete coverage, or unrecognized statuses.
+ */
+export async function checkSanctionedViaApi(
+  address: Address,
+  apiUrl: string,
+  apiKey?: string,
+): Promise<boolean> {
+  let base: URL;
+  try {
+    base = new URL(apiUrl.trim());
+  } catch {
+    throw new Error('Invalid SANCTIONS_API_URL');
+  }
+  if (base.protocol !== 'https:' || base.username || base.password) {
+    throw new Error(
+      'SANCTIONS_API_URL must use https without embedded credentials',
+    );
+  }
+  const basePath = base.pathname.replace(/\/+$/, '');
+  const endpoint = new URL(base.origin);
+  endpoint.pathname = `${basePath}/v1/check/${encodeURIComponent(address)}`;
+  endpoint.searchParams.set('only', 'sanctions');
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  const trimmedKey = apiKey?.trim();
+  if (trimmedKey) headers.Authorization = `Bearer ${trimmedKey}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SANCTIONS_API_TIMEOUT_MS);
+  try {
+    const res = await fetch(endpoint.toString(), {
+      headers,
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`Sanctions API HTTP ${res.status}`);
+    const body = (await res.json()) as {
+      sanctions?: { complete?: unknown; status?: unknown };
+    };
+    if (body?.sanctions?.complete !== true) {
+      throw new Error('Sanctions API returned incomplete coverage');
+    }
+    const status = body.sanctions.status;
+    if (status === 'SANCTIONED') return true;
+    if (status === 'NONE' || status === 'UNSANCTIONED') return false;
+    throw new Error('Sanctions API returned unrecognized status');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export class ViemSanctionsLookups implements SanctionsLookups {
   private readonly oracleClient;
   private readonly paymentClient;
+  private readonly apiUrl?: string;
+  private readonly apiKey?: string;
 
   constructor(
     private readonly oracle: { rpcUrl: string; address: Address },
     private readonly usdc: { rpcUrl?: string; token?: Address },
+    api?: { url?: string; apiKey?: string },
   ) {
     this.oracleClient = createPublicClient({ transport: http(oracle.rpcUrl) });
     this.paymentClient = usdc.rpcUrl
       ? createPublicClient({ transport: http(usdc.rpcUrl) })
       : null;
+    this.apiUrl = api?.url?.trim() || undefined;
+    this.apiKey = api?.apiKey?.trim() || undefined;
   }
 
   sanctioned(address: Address) {
+    if (this.apiUrl) {
+      return checkSanctionedViaApi(address, this.apiUrl, this.apiKey);
+    }
     return this.oracleClient.readContract({
       address: this.oracle.address,
       abi: oracleAbi,

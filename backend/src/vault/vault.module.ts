@@ -61,6 +61,7 @@ import { VAULT_STORE } from './vault.types.js';
             address: env.SANCTIONS_ORACLE_ADDRESS,
           },
           { rpcUrl: env.CELO_RPC_URL, token: env.CELO_USDC_ADDRESS },
+          { url: env.SANCTIONS_API_URL, apiKey: env.SANCTIONS_API_KEY },
         ),
     },
     PayeeScreening,
