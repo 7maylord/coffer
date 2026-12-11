@@ -206,6 +206,8 @@ export class LedgerService {
       reference: input.reference,
       amountAtomic,
       expiresAt: input.expiresAt?.toISOString() ?? null,
+      // Only when set, so digests of earlier reservations stay the same.
+      ...(input.respectBuckets ? { respectBuckets: true } : {}),
     });
     return this.store.reserve({ ...input, amountAtomic, requestDigest });
   }

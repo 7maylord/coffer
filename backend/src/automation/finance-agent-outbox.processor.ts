@@ -353,6 +353,7 @@ export class FinanceAgentOutboxProcessor implements OnModuleDestroy {
           reference: `finance-agent:${current.id}`,
           amountAtomic: material.amountAtomic,
           expiresAt: new Date(material.expiresAt),
+          respectBuckets: true, // ADR-0030: agent spends never touch the reserve
         });
         await tx.financeAgentRun.update({
           where: { id: current.id },

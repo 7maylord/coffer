@@ -23,14 +23,16 @@ ledger refuses only when `posted − reserved < amount`.
    matching the chain and reconciliation is unchanged.
 2. **The ledger enforces the buckets.** `reserve()` accepts `respectBuckets`.
    The store then reads the bucket total inside the same account lock and
-   refuses when `posted − reserved − buckets < amount`. CFO approvals always
-   pass it, so an approved allocation can never dip into a bucket, even when
-   the floor is raised between the proposal and the approval.
+   refuses when `posted − reserved − buckets < amount`. CFO approvals and
+   finance agent purchases always pass it, so nothing AI-driven can dip into a
+   bucket, even when the floor is raised between proposal and approval. The
+   flag is part of the reservation's request digest, so a replay that differs
+   only in the flag is a conflict, not a silent reuse.
 3. **The CFO plans around the floor.** A proposal larger than operating money
    is refused before the model is called. The model gets the operating total
    and the reserve floor as plain numbers, with no names or payroll data. Its
    output is still only a proposal (ADR-0023).
-4. **Bucket changes are signed.** Setting a bucket needs `treasury:policy:write`
+4. **Bucket changes are signed.** Setting a bucket needs `policy:manage`
    and writes a `TREASURY_BUCKET` CFO log entry with the code and the old and
    new amounts. A bucket can't be set above the account's posted balance.
    Amount 0 removes it.
