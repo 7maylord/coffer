@@ -98,6 +98,8 @@ export interface LedgerStore {
     requestDigest: string;
     amountAtomic: string;
     expiresAt?: Date;
+    /** ADR-0030: also keep treasury buckets on the account out of reach. */
+    respectBuckets?: boolean;
   }): Promise<{ reservation: ReservationView; created: boolean }>;
   releaseReservation(input: {
     organizationId: string;

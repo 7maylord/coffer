@@ -729,10 +729,29 @@ model LedgerAccount {
   journalLines          JournalLine[]
   reservations          BalanceReservation[]
   cfoProposals          CfoAllocationProposal[] @relation("CfoSourceAccount")
+  treasuryBuckets       TreasuryBucket[]
 
   @@unique([organizationId, assetId, code])
   @@unique([id, organizationId, assetId])
   @@index([organizationId, assetId])
+}
+
+/// ADR-0030: money set aside on one cash account. Operating = posted - reserved - sum(buckets).
+model TreasuryBucket {
+  id              String        @id @default(uuid()) @db.Uuid
+  organizationId  String        @db.Uuid
+  assetId         String
+  accountId       String        @db.Uuid
+  code            String
+  name            String
+  amountAtomic    Decimal       @db.Decimal(78, 0)
+  updatedByUserId String        @db.Uuid
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  account         LedgerAccount @relation(fields: [accountId, organizationId, assetId], references: [id, organizationId, assetId], onDelete: Restrict)
+
+  @@unique([accountId, code])
+  @@index([organizationId])
 }
 
 model JournalTransaction {
@@ -1247,6 +1266,7 @@ enum CfoLogKind {
   BILL_INTAKE
   INVOICE_DRAFT
   WEEKLY_REPORT
+  TREASURY_BUCKET
 }
 
 /// ADR-0027: signed, hash-chained AI CFO decision log. Append-only (trigger).

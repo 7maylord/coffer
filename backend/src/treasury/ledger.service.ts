@@ -188,6 +188,7 @@ export class LedgerService {
     reference: string;
     amountAtomic: string;
     expiresAt?: Date;
+    respectBuckets?: boolean;
   }) {
     this.assets.require(input.assetId);
     const amountAtomic = parseAtomicAmount(input.amountAtomic).toString();

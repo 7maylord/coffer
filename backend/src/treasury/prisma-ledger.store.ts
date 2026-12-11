@@ -213,9 +213,13 @@ export class PrismaLedgerStore implements LedgerStore, OnModuleDestroy {
     return journal ? mapJournal(journal) : null;
   }
 
-  async reserve(
-    input: Parameters<LedgerStore['reserve']>[0],
-  ): Promise<{ reservation: ReservationView; created: boolean }> {
+  async reserve({
+    respectBuckets,
+    ...input
+  }: Parameters<LedgerStore['reserve']>[0]): Promise<{
+    reservation: ReservationView;
+    created: boolean;
+  }> {
     try {
       return await this.serializable(async (transaction) => {
         const existing = await transaction.balanceReservation.findUnique({
@@ -247,6 +251,24 @@ export class PrismaLedgerStore implements LedgerStore, OnModuleDestroy {
           throw new InsufficientFundsError(
             'Reservation exceeds available balance',
           );
+        }
+        if (respectBuckets) {
+          // Read under the account lock, so a racing bucket raise can't slip past.
+          const buckets = await transaction.treasuryBucket.aggregate({
+            where: {
+              accountId: account.id,
+              organizationId: input.organizationId,
+            },
+            _sum: { amountAtomic: true },
+          });
+          const bucketed = decimalToBigInt(
+            buckets._sum.amountAtomic ?? new Prisma.Decimal(0),
+          );
+          if (posted - reserved - bucketed < amount) {
+            throw new InsufficientFundsError(
+              'Reservation would breach treasury buckets',
+            );
+          }
         }
         const reservation = await transaction.balanceReservation.create({
           data: {
