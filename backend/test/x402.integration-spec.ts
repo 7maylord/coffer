@@ -1,0 +1,355 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import { verifyTypedData, type LocalAccount } from 'viem';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { parseEnvironment } from '../src/config/env.js';
+import type { ServiceOfferView } from '../src/automation/automation.types.js';
+import type { X402Chain } from '../src/automation/x402-chain.js';
+import { X402Payments } from '../src/automation/x402-payments.js';
+import {
+  decodeHeader,
+  encodeHeader,
+  payToCommitment,
+} from '../src/automation/x402.js';
+
+const USDC = '0x01c5c0122039549ad1493b8220cabedd739bc44e';
+const PAY_TO = '0x1111111111111111111111111111111111111111';
+const NETWORK = 'eip155:11142220';
+
+type Authorization = {
+  from: `0x${string}`;
+  to: `0x${string}`;
+  value: string;
+  validAfter: string;
+  validBefore: string;
+  nonce: `0x${string}`;
+};
+type Behaviour = 'settle' | 'decline' | 'reset' | 'lost-reply' | 'wrong-payee';
+
+/** ADR-0031: the seller is untrusted and the chain is the only proof of payment. */
+describe('x402 payments (in-process seller, fake chain)', () => {
+  const prisma = new PrismaClient({
+    datasourceUrl: parseEnvironment().DATABASE_URL,
+  });
+  const agentAccount: LocalAccount = privateKeyToAccount(generatePrivateKey());
+  // Fake chain: which authorizations were used, and whom they paid.
+  const used = new Map<string, { to: string; value: bigint; tx: string }>();
+  let float = 10_000_000n;
+  const chain: X402Chain = {
+    usdcBalance: async () => float,
+    latestBlock: async () => 100n,
+    findSettlement: async ({ nonce, payTo, amountAtomic }) => {
+      const hit = used.get(nonce);
+      if (!hit) return { state: 'UNUSED' };
+      return hit.to === payTo && hit.value === amountAtomic
+        ? { state: 'SETTLED', txHash: hit.tx }
+        : { state: 'MISMATCH', txHash: hit.tx };
+    },
+  };
+
+  let server: Server;
+  let url = '';
+  let behaviour: Behaviour = 'settle';
+  let paidRequests = 0;
+  let signatureValid = false;
+
+  beforeAll(async () => {
+    server = createServer((request, response) => {
+      void (async () => {
+        const header = request.headers['payment-signature'];
+        if (typeof header !== 'string') {
+          response.statusCode = 402;
+          response.end('{}');
+          return;
+        }
+        paidRequests += 1;
+        const payment = decodeHeader(header) as {
+          payload: { signature: `0x${string}`; authorization: Authorization };
+        };
+        const auth = payment.payload.authorization;
+        signatureValid = await verifyTypedData({
+          address: agentAccount.address,
+          domain: {
+            name: 'USDC',
+            version: '2',
+            chainId: 11_142_220,
+            verifyingContract: USDC,
+          },
+          types: {
+            TransferWithAuthorization: [
+              { name: 'from', type: 'address' },
+              { name: 'to', type: 'address' },
+              { name: 'value', type: 'uint256' },
+              { name: 'validAfter', type: 'uint256' },
+              { name: 'validBefore', type: 'uint256' },
+              { name: 'nonce', type: 'bytes32' },
+            ],
+          },
+          primaryType: 'TransferWithAuthorization',
+          message: {
+            ...auth,
+            value: BigInt(auth.value),
+            validAfter: BigInt(auth.validAfter),
+            validBefore: BigInt(auth.validBefore),
+          },
+          signature: payment.payload.signature,
+        });
+        const settleOnChain = (to = auth.to) =>
+          used.set(auth.nonce, {
+            to,
+            value: BigInt(auth.value),
+            tx: `0x${'ab'.repeat(32)}`,
+          });
+        if (behaviour === 'decline') {
+          response.statusCode = 402;
+          response.end('{}');
+        } else if (behaviour === 'reset') {
+          request.socket.destroy();
+        } else if (behaviour === 'lost-reply') {
+          settleOnChain();
+          request.socket.destroy();
+        } else {
+          settleOnChain(
+            behaviour === 'wrong-payee'
+              ? '0x2222222222222222222222222222222222222222'
+              : auth.to,
+          );
+          response.setHeader(
+            'PAYMENT-RESPONSE',
+            encodeHeader({
+              success: true,
+              transaction: `0x${'ab'.repeat(32)}`,
+              network: NETWORK,
+              payer: auth.from,
+            }),
+          );
+          response.setHeader('content-type', 'application/json');
+          response.end(
+            JSON.stringify({
+              serviceCode: 'document-classification',
+              processedDocuments: 1,
+              labels: ['invoice'],
+            }),
+          );
+        }
+      })();
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/classify`;
+  });
+
+  afterAll(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    await prisma.$disconnect();
+  });
+
+  function payments() {
+    const environment = parseEnvironment({
+      DATABASE_URL: process.env.DATABASE_URL,
+      AGENT_VENDOR: 'x402',
+      FEATURE_AGENT_EXECUTION: 'true',
+      LIVE_TRANSFERS_ENABLED: 'true',
+      CELO_VAULT_ENABLED: 'true',
+      CELO_VAULT_FACTORY: '0x4444444444444444444444444444444444444444',
+      ENCRYPTION_KEY_BASE64: Buffer.alloc(32, 7).toString('base64'),
+      X402_VENDOR_URL: url,
+      X402_VENDOR_PAY_TO: PAY_TO,
+      CELO_USDC_ADDRESS: USDC,
+      CELO_RPC_URL: 'https://rpc.example.test',
+      CELO_CHAIN_ID: '11142220',
+    });
+    return new X402Payments(
+      environment,
+      { accountFor: async () => agentAccount },
+      chain,
+    );
+  }
+
+  /** An approved x402 purchase, as executePurchase hands it over. */
+  async function approvedPurchase(priceAtomic = '100000') {
+    const { id: organizationId } = await prisma.organization.create({
+      data: { slug: `x402-${randomUUID()}`, name: 'x402 Fixture' },
+    });
+    const { id: ownerUserId } = await prisma.user.create({
+      data: { displayName: 'x402 Owner' },
+    });
+    const agent = await prisma.agentIdentity.create({
+      data: {
+        organizationId,
+        ownerUserId,
+        purpose: 'classify',
+        provider: 'coffer',
+        allowedActions: ['purchase:document-classification'],
+        assetId: `eip155:11142220:erc20:${USDC}`,
+        chainId: NETWORK,
+        maxAmountAtomic: '1000000',
+        rollingBudgetAtomic: '1000000',
+        vendorAllowlist: ['x402:seller'],
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+    const controlledTerms = {
+      documentCount: 1,
+      classificationProfile: 'financial' as const,
+      deliverable: 'classification-labels' as const,
+      x402: {
+        resource: url,
+        payTo: PAY_TO,
+        asset: USDC,
+        maxTimeoutSeconds: 300,
+      },
+    };
+    const offerRow = await prisma.serviceOffer.create({
+      data: {
+        organizationId,
+        agentId: agent.id,
+        vendorId: 'x402:seller',
+        externalOfferId: randomUUID(),
+        serviceCode: 'document-classification',
+        requestDigest: 'a'.repeat(64),
+        offerDigest: randomBytes(32).toString('hex'),
+        assetId: agent.assetId,
+        chainId: NETWORK,
+        priceAtomic,
+        recipientCommitment: payToCommitment(PAY_TO),
+        controlledTerms,
+        expiresAt: new Date(Date.now() + 3_600_000),
+      },
+    });
+    const purchase = await prisma.agentPurchase.create({
+      data: {
+        organizationId,
+        agentId: agent.id,
+        offerId: offerRow.id,
+        status: 'AWAITING_APPROVAL',
+        requestDigest: 'b'.repeat(64),
+      },
+    });
+    const offer: ServiceOfferView = {
+      id: offerRow.id,
+      organizationId,
+      agentId: agent.id,
+      vendorId: offerRow.vendorId,
+      externalOfferId: offerRow.externalOfferId,
+      serviceCode: offerRow.serviceCode,
+      requestDigest: offerRow.requestDigest,
+      offerDigest: offerRow.offerDigest,
+      assetId: offerRow.assetId,
+      chainId: offerRow.chainId,
+      priceAtomic,
+      recipientCommitment: offerRow.recipientCommitment,
+      expiresAt: offerRow.expiresAt,
+      controlledTerms,
+    };
+    const pay = () =>
+      payments().pay({
+        organizationId,
+        purchaseId: purchase.id,
+        offer,
+        attempt: 1,
+        now: new Date(),
+      });
+    const read = () =>
+      prisma.agentPurchase.findUniqueOrThrow({
+        where: { id: purchase.id },
+        include: { x402Payments: true },
+      });
+    return { pay, read };
+  }
+
+  beforeEach(() => {
+    behaviour = 'settle';
+    paidRequests = 0;
+    signatureValid = false;
+    float = 10_000_000n;
+  });
+
+  it('pays once with a valid agent signature and completes only after the chain shows it', async () => {
+    const { pay, read } = await approvedPurchase();
+    await pay();
+    const purchase = await read();
+    expect(signatureValid).toBe(true);
+    expect(paidRequests).toBe(1);
+    expect(purchase).toMatchObject({
+      status: 'COMPLETED',
+      paymentTxHash: `0x${'ab'.repeat(32)}`,
+      deliverable: { labels: ['invoice'] },
+    });
+    expect(purchase.x402Payments).toHaveLength(1);
+    expect(purchase.x402Payments[0]).toMatchObject({
+      state: 'SETTLED',
+      payTo: PAY_TO,
+      amountAtomic: expect.anything(),
+    });
+  });
+
+  it('signs nothing when the agent float is below the price', async () => {
+    float = 99_999n;
+    const { pay, read } = await approvedPurchase();
+    await expect(pay()).rejects.toMatchObject({ code: 'FLOAT_TOO_LOW' });
+    expect(paidRequests).toBe(0);
+    expect(await read()).toMatchObject({
+      status: 'AWAITING_APPROVAL',
+      x402Payments: [],
+    });
+  });
+
+  it('never resends after a dropped connection and leaves the money unknown, not failed', async () => {
+    behaviour = 'reset';
+    const { pay, read } = await approvedPurchase();
+    await pay();
+    const purchase = await read();
+    expect(paidRequests).toBe(1);
+    expect(purchase.status).toBe('PAYMENT_PENDING');
+    expect(purchase.x402Payments[0]).toMatchObject({
+      state: 'UNKNOWN',
+      failureCode: 'NO_RESPONSE',
+    });
+  });
+
+  it('finds a payment the seller settled even when its reply was lost', async () => {
+    behaviour = 'lost-reply';
+    const { pay, read } = await approvedPurchase();
+    await pay();
+    expect(await read()).toMatchObject({
+      status: 'COMPLETED',
+      failureCode: 'DELIVERABLE_MISSING',
+      x402Payments: [expect.objectContaining({ state: 'SETTLED' })],
+    });
+    expect(paidRequests).toBe(1);
+  });
+
+  it('records a decline without paying or retrying', async () => {
+    behaviour = 'decline';
+    const { pay, read } = await approvedPurchase();
+    await pay();
+    expect(paidRequests).toBe(1);
+    expect(await read()).toMatchObject({
+      status: 'PAYMENT_PENDING',
+      x402Payments: [expect.objectContaining({ state: 'DECLINED' })],
+    });
+  });
+
+  it('does not count a "success" that paid someone else', async () => {
+    behaviour = 'wrong-payee';
+    const { pay, read } = await approvedPurchase();
+    await pay();
+    expect(await read()).toMatchObject({
+      status: 'FAILED',
+      failureCode: 'PAYMENT_MISMATCH',
+      paymentTxHash: null,
+    });
+  });
+
+  it('lets only one of two concurrent executes send a signature', async () => {
+    const { pay, read } = await approvedPurchase();
+    const results = await Promise.allSettled([pay(), pay()]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(paidRequests).toBe(1);
+    expect((await read()).x402Payments).toHaveLength(1);
+  });
+});

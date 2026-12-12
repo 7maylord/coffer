@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
-import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  Optional,
+} from '@nestjs/common';
 import { z } from 'zod';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
 import type { SessionPrincipal } from '../auth/auth.types.js';
@@ -21,6 +26,7 @@ import {
 } from './automation.types.js';
 import { MOCK_SERVICE_CODE, MOCK_VENDOR_ID } from './mock-vendor.adapter.js';
 import { vendorProfile, type VendorProfile } from './x402.js';
+import { X402Payments } from './x402-payments.js';
 import { cfoLogSigner, verifyCfoLog } from './cfo-log.js';
 import { forecastCash } from './cash-forecast.js';
 
@@ -94,6 +100,9 @@ export class AutomationService {
     @Inject(PolicyService) private readonly policies: PolicyService,
     @Inject(AssetRegistry) private readonly assets: AssetRegistry,
     @Inject(APP_ENVIRONMENT) private readonly environment: AppEnvironment,
+    @Optional()
+    @Inject(X402Payments)
+    private readonly x402?: X402Payments,
   ) {}
 
   /** ADR-0031: the one vendor agents may buy from in this deployment. */
@@ -468,12 +477,17 @@ export class AutomationService {
       classificationProfile: input.classificationProfile,
     };
     const requestDigest = digest(request);
-    const untrusted = await this.vendor.requestOffer({
-      requestDigest,
-      documentCount: input.documentCount,
-      classificationProfile: input.classificationProfile,
-      now,
-    });
+    // A seller that won't quote, or quotes off the pinned terms, gives no offer.
+    const untrusted = await this.vendor
+      .requestOffer({
+        requestDigest,
+        documentCount: input.documentCount,
+        classificationProfile: input.classificationProfile,
+        now,
+      })
+      .catch(() => {
+        throw invalidOffer();
+      });
     const parsed = vendorOfferSchema.safeParse(untrusted);
     if (!parsed.success) throw invalidOffer();
     const offer = parsed.data;
@@ -670,6 +684,23 @@ export class AutomationService {
       purchase.financialProposalId,
       now,
     );
+    if (offer.controlledTerms.x402) {
+      // ADR-0031: signed once and sent once; the purchase completes when the chain shows it paid.
+      if (!this.x402) {
+        throw new AutomationError(
+          'AGENT_DISABLED',
+          'x402 payments are not configured',
+        );
+      }
+      await this.x402.pay({
+        organizationId,
+        purchaseId,
+        offer,
+        attempt: 1,
+        now,
+      });
+      return this.purchase(organizationId, purchaseId);
+    }
     const fulfilled = await this.vendor.fulfill(offer);
     return this.store.completePurchase({
       organizationId,

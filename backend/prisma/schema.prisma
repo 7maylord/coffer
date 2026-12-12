@@ -132,6 +132,7 @@ enum AgentStatus {
 enum AgentPurchaseStatus {
   CLAIMED
   AWAITING_APPROVAL
+  PAYMENT_PENDING
   COMPLETED
   DENIED
   FAILED
@@ -1024,6 +1025,8 @@ model AgentPurchase {
   requestDigest        String
   failureCode          String?
   mockPaymentReference String?
+  /// ADR-0031: the finalized USDC transfer that paid an x402 seller.
+  paymentTxHash        String?
   deliverable          Json?
   completedAt          DateTime?
   version              Int                 @default(1)
@@ -1034,10 +1037,49 @@ model AgentPurchase {
   offer                ServiceOffer        @relation(fields: [offerId, organizationId], references: [id, organizationId], onDelete: Restrict)
   financialProposal    FinancialProposal?  @relation(fields: [financialProposalId], references: [id], onDelete: Restrict)
   financeAgentRun      FinanceAgentRun?
+  x402Payments         X402Payment[]
 
   @@unique([id, organizationId])
   @@unique([offerId, organizationId])
   @@index([organizationId, status, createdAt])
+}
+
+enum X402PaymentState {
+  SENT
+  SETTLEMENT_CLAIMED
+  SETTLED
+  DECLINED
+  UNKNOWN
+  EXPIRED
+  MISMATCH
+}
+
+/// ADR-0031: one signed EIP-3009 authorization, recorded before it is sent and never resent.
+model X402Payment {
+  id              String           @id @default(uuid()) @db.Uuid
+  organizationId  String           @db.Uuid
+  purchaseId      String           @db.Uuid
+  attempt         Int
+  payer           String
+  payTo           String
+  asset           String
+  amountAtomic    Decimal          @db.Decimal(78, 0)
+  nonce           String           @unique
+  validBefore     DateTime
+  fromBlock       Decimal          @db.Decimal(78, 0)
+  authorization   Json
+  signatureDigest String
+  state           X402PaymentState @default(SENT)
+  claimedTxHash   String?
+  settledTxHash   String?
+  deliverable     Json?
+  failureCode     String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  purchase        AgentPurchase    @relation(fields: [purchaseId, organizationId], references: [id, organizationId], onDelete: Restrict)
+
+  @@unique([purchaseId, attempt])
+  @@index([state, validBefore])
 }
 
 model ProposalApproval {

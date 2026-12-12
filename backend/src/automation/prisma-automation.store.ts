@@ -735,6 +735,7 @@ function mapPurchase(value: {
   requestDigest: string;
   failureCode: string | null;
   mockPaymentReference: string | null;
+  paymentTxHash: string | null;
   deliverable: Prisma.JsonValue | null;
   completedAt: Date | null;
   version: number;
@@ -749,6 +750,7 @@ function mapPurchase(value: {
     requestDigest: value.requestDigest,
     failureCode: value.failureCode,
     mockPaymentReference: value.mockPaymentReference,
+    paymentTxHash: value.paymentTxHash,
     deliverable: value.deliverable as Record<string, unknown> | null,
     completedAt: value.completedAt,
     version: value.version,

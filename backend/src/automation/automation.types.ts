@@ -22,6 +22,7 @@ export const automationErrorCodes = [
   'PURCHASE_DUPLICATE',
   'PURCHASE_BUDGET_EXCEEDED',
   'PURCHASE_NOT_EXECUTABLE',
+  'FLOAT_TOO_LOW',
 ] as const;
 
 export type AutomationErrorCode = (typeof automationErrorCodes)[number];
@@ -181,10 +182,18 @@ export type PurchaseView = {
   agentId: string;
   offerId: string;
   financialProposalId: string | null;
-  status: 'CLAIMED' | 'AWAITING_APPROVAL' | 'COMPLETED' | 'DENIED' | 'FAILED';
+  status:
+    | 'CLAIMED'
+    | 'AWAITING_APPROVAL'
+    | 'PAYMENT_PENDING'
+    | 'COMPLETED'
+    | 'DENIED'
+    | 'FAILED';
   requestDigest: string;
   failureCode: string | null;
   mockPaymentReference: string | null;
+  /** ADR-0031: the finalized transfer that paid an x402 seller. */
+  paymentTxHash: string | null;
   deliverable: Record<string, unknown> | null;
   completedAt: Date | null;
   version: number;

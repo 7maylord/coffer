@@ -564,7 +564,8 @@ export class AutomationController {
         if (
           error.code === 'PURCHASE_DUPLICATE' ||
           error.code === 'OFFER_EXPIRED' ||
-          error.code === 'PURCHASE_NOT_EXECUTABLE'
+          error.code === 'PURCHASE_NOT_EXECUTABLE' ||
+          error.code === 'FLOAT_TOO_LOW'
         ) {
           throw new ConflictException();
         }
