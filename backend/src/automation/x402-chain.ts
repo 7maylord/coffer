@@ -22,7 +22,8 @@ export type SettlementState =
 
 export interface X402Chain {
   usdcBalance(asset: string, owner: string): Promise<bigint>;
-  latestBlock(): Promise<bigint>;
+  /** The latest block and its timestamp: the chain's own clock. */
+  head(): Promise<{ number: bigint; timestamp: Date }>;
   findSettlement(input: {
     asset: string;
     payer: string;
@@ -30,6 +31,8 @@ export interface X402Chain {
     amountAtomic: bigint;
     nonce: string;
     fromBlock: bigint;
+    /** Read the chain as of this block, so a decision rests on a known view. */
+    toBlock?: bigint;
   }): Promise<SettlementState>;
 }
 
@@ -67,8 +70,12 @@ export class ViemX402Chain implements X402Chain {
     });
   }
 
-  latestBlock() {
-    return this.client.getBlockNumber();
+  async head() {
+    const block = await this.client.getBlock({ blockTag: 'latest' });
+    return {
+      number: block.number,
+      timestamp: new Date(Number(block.timestamp) * 1000),
+    };
   }
 
   async findSettlement(input: Parameters<X402Chain['findSettlement']>[0]) {
@@ -78,6 +85,7 @@ export class ViemX402Chain implements X402Chain {
       event: abi[2],
       args: { authorizer: input.payer as Hex, nonce: input.nonce as Hex },
       fromBlock: input.fromBlock,
+      toBlock: input.toBlock,
     });
     if (!used) {
       const spent = await this.client.readContract({
@@ -85,6 +93,7 @@ export class ViemX402Chain implements X402Chain {
         abi,
         functionName: 'authorizationState',
         args: [input.payer as Hex, input.nonce as Hex],
+        blockNumber: input.toBlock,
       });
       return spent
         ? { state: 'PENDING' as const }

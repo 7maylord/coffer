@@ -36,9 +36,11 @@ describe('x402 payments (in-process seller, fake chain)', () => {
   // Fake chain: which authorizations were used, and whom they paid.
   const used = new Map<string, { to: string; value: bigint; tx: string }>();
   let float = 10_000_000n;
+  // The chain's own clock; a stale RPC is simulated by not moving it.
+  let chainTime = Date.now();
   const chain: X402Chain = {
     usdcBalance: async () => float,
-    latestBlock: async () => 100n,
+    head: async () => ({ number: 100n, timestamp: new Date(chainTime) }),
     findSettlement: async ({ nonce, payTo, amountAtomic }) => {
       const hit = used.get(nonce);
       if (!hit) return { state: 'UNUSED' };
@@ -157,6 +159,9 @@ describe('x402 payments (in-process seller, fake chain)', () => {
     await prisma.$disconnect();
   });
 
+  // Retries re-run the execute checks; here they return the approved offer or refuse.
+  const approved = new Map<string, ServiceOfferView>();
+  let approvalStillHolds = true;
   function payments() {
     const environment = parseEnvironment({
       DATABASE_URL: process.env.DATABASE_URL,
@@ -172,11 +177,17 @@ describe('x402 payments (in-process seller, fake chain)', () => {
       CELO_RPC_URL: 'https://rpc.example.test',
       CELO_CHAIN_ID: '11142220',
     });
-    return new X402Payments(
+    const instance = new X402Payments(
       environment,
       { accountFor: async (organizationId) => walletFor(organizationId) },
       chain,
     );
+    instance.useRetryVerifier(async (_organizationId, purchaseId) => {
+      const offer = approved.get(purchaseId);
+      if (!offer || !approvalStillHolds) throw new Error('Approval expired');
+      return offer;
+    });
+    return instance;
   }
 
   /** An approved x402 purchase, as executePurchase hands it over. */
@@ -258,6 +269,7 @@ describe('x402 payments (in-process seller, fake chain)', () => {
       expiresAt: offerRow.expiresAt,
       controlledTerms,
     };
+    approved.set(purchase.id, offer);
     const pay = () =>
       payments().pay({
         organizationId,
@@ -272,8 +284,11 @@ describe('x402 payments (in-process seller, fake chain)', () => {
         include: { x402Payments: true },
       });
     const instance = payments();
-    const reconcile = (secondsFromNow: number) =>
-      instance.reconcileOnce(new Date(Date.now() + secondsFromNow * 1000));
+    const reconcile = (secondsFromNow: number, chainMoves = true) => {
+      const at = Date.now() + secondsFromNow * 1000;
+      if (chainMoves) chainTime = at;
+      return instance.reconcileOnce(new Date(at));
+    };
     return { pay, read, reconcile, paidRequests };
   }
 
@@ -281,6 +296,8 @@ describe('x402 payments (in-process seller, fake chain)', () => {
     behaviour = 'settle';
     signatureValid = false;
     float = 10_000_000n;
+    chainTime = Date.now();
+    approvalStillHolds = true;
   });
 
   it('pays once with a valid agent signature and completes only after the chain shows it', async () => {
@@ -447,5 +464,27 @@ describe('x402 payments (in-process seller, fake chain)', () => {
       balanceAtomic: '10000000',
     });
     expect((await instance.wallet(b)).address).not.toBe(walletA.address);
+  });
+
+  it('waits while the RPC still shows a head before validBefore, however late our clock says it is', async () => {
+    behaviour = 'decline';
+    const { pay, read, reconcile, paidRequests } = await approvedPurchase();
+    await pay();
+    await reconcile(3600, false);
+    expect(paidRequests()).toBe(1);
+    expect((await read()).x402Payments[0]).toMatchObject({ state: 'DECLINED' });
+  });
+
+  it('does not sign a retry once the approval no longer holds', async () => {
+    behaviour = 'decline';
+    const { pay, read, reconcile, paidRequests } = await approvedPurchase();
+    await pay();
+    approvalStillHolds = false;
+    await reconcile(600);
+    expect(paidRequests()).toBe(1);
+    expect(await read()).toMatchObject({
+      status: 'FAILED',
+      failureCode: 'RETRY_NOT_APPROVED',
+    });
   });
 });

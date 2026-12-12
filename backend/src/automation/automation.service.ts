@@ -103,7 +103,47 @@ export class AutomationService {
     @Optional()
     @Inject(X402Payments)
     private readonly x402?: X402Payments,
-  ) {}
+  ) {
+    this.x402?.useRetryVerifier((organizationId, purchaseId, now) =>
+      this.verifiedX402Retry(organizationId, purchaseId, now),
+    );
+  }
+
+  /** ADR-0031: the same checks as executePurchase, before a retry signs again. */
+  async verifiedX402Retry(
+    organizationId: string,
+    purchaseId: string,
+    now: Date,
+  ) {
+    this.assertAgentExecutionEnabled();
+    const purchase = await this.purchase(organizationId, purchaseId);
+    if (
+      purchase.status !== 'PAYMENT_PENDING' ||
+      !purchase.financialProposalId
+    ) {
+      throw new AutomationError(
+        'PURCHASE_NOT_EXECUTABLE',
+        'Purchase is not waiting on an x402 payment',
+      );
+    }
+    const [agent, offer] = await Promise.all([
+      this.requireActiveAgent(organizationId, purchase.agentId, now),
+      this.requireOffer(organizationId, purchase.offerId),
+    ]);
+    verifyOfferForAgent(
+      offer,
+      purchase.agentId,
+      agent,
+      now,
+      this.vendorProfile,
+    );
+    await this.policies.verifyForExecution(
+      organizationId,
+      purchase.financialProposalId,
+      now,
+    );
+    return offer;
+  }
 
   /** ADR-0031: the one vendor agents may buy from in this deployment. */
   private get vendorProfile() {

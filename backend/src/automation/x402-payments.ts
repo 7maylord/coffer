@@ -28,8 +28,6 @@ type Hex = `0x${string}`;
 const MAX_WINDOW_SECONDS = 300;
 const MAX_ATTEMPTS = 3;
 const SWEEP_MS = 60_000;
-/** Margin for our clock against block time before calling a signature dead. */
-const CLOCK_SKEW_MS = 60_000;
 const OPEN: X402PaymentState[] = [
   'SENT',
   'SETTLEMENT_CLAIMED',
@@ -146,7 +144,7 @@ export class X402Payments implements OnModuleDestroy {
         'The agent wallet float is below the purchase amount',
       );
     }
-    const fromBlock = await this.chain.latestBlock();
+    const { number: fromBlock } = await this.chain.head();
     const nonce = `0x${randomBytes(32).toString('hex')}` as Hex;
     const validBefore = BigInt(
       Math.floor(input.now.getTime() / 1000) +
@@ -318,8 +316,9 @@ export class X402Payments implements OnModuleDestroy {
     return this.apply(row, await this.find(row), now);
   }
 
-  private find(row: X402Payment) {
+  private find(row: X402Payment, toBlock?: bigint) {
     return this.chain.findSettlement({
+      toBlock,
       asset: row.asset,
       payer: row.payer,
       payTo: row.payTo,
@@ -405,9 +404,13 @@ export class X402Payments implements OnModuleDestroy {
   }
 
   private async reconcile(row: X402Payment, now: Date) {
-    const found = await this.find(row);
+    const head = await this.chain.head();
+    const found = await this.find(row, head.number);
     if (found.state !== 'UNUSED') return this.apply(row, found, now);
-    if (now.getTime() < row.validBefore.getTime() + CLOCK_SKEW_MS) return row;
+    // Dead only by the chain's own clock: once a block is past validBefore, the
+    // token refuses this authorization, and nothing used it up to that block.
+    // A stale RPC shows an old head, so it waits instead of retrying early.
+    if (head.timestamp.getTime() <= row.validBefore.getTime()) return row;
 
     const declined = row.state === 'DECLINED';
     // Claim the dead attempt first so two sweeps can't both retry it.
@@ -425,8 +428,19 @@ export class X402Payments implements OnModuleDestroy {
         declined ? 'SELLER_DECLINED' : 'PAYMENT_EXPIRED',
       );
     }
+    // A retry is a new signature: the approval, offer and agent are checked again,
+    // exactly as on the first execute. No verifier, no retry.
+    let offer: ServiceOfferView;
     try {
-      const offer = await this.approvedOffer(row, now);
+      if (!this.retryVerifier) throw new Error('No retry verifier');
+      offer = await this.retryVerifier(row.organizationId, row.purchaseId, now);
+    } catch (error) {
+      return this.failPurchase(
+        row,
+        error instanceof AutomationError ? error.code : 'RETRY_NOT_APPROVED',
+      );
+    }
+    try {
       return await this.pay({
         organizationId: row.organizationId,
         purchaseId: row.purchaseId,
@@ -435,54 +449,40 @@ export class X402Payments implements OnModuleDestroy {
         now,
       });
     } catch (error) {
-      return this.failPurchase(
-        row,
-        error instanceof AutomationError ? error.code : 'RETRY_FAILED',
-      );
+      // pay() raises AutomationError only before anything is signed or sent.
+      if (error instanceof AutomationError) {
+        return this.failPurchase(row, error.code);
+      }
+      // Anything else may have happened after the new attempt was recorded and
+      // sent: leave the purchase pending for the sweep. If no new attempt
+      // exists, nothing left, so reopen the decline to retry next sweep.
+      const next = await this.prisma.x402Payment.findUnique({
+        where: {
+          purchaseId_attempt: {
+            purchaseId: row.purchaseId,
+            attempt: row.attempt + 1,
+          },
+        },
+      });
+      if (!next) {
+        await this.prisma.x402Payment.updateMany({
+          where: { id: row.id, state: 'EXPIRED' },
+          data: { state: 'DECLINED', failureCode: 'SELLER_DECLINED' },
+        });
+      }
+      return row;
     }
   }
 
-  /** The approved offer, still in date and with its agent still active, or a refusal. */
-  private async approvedOffer(
-    row: X402Payment,
+  private retryVerifier?: (
+    organizationId: string,
+    purchaseId: string,
     now: Date,
-  ): Promise<ServiceOfferView> {
-    const purchase = await this.prisma.agentPurchase.findFirstOrThrow({
-      where: {
-        id: row.purchaseId,
-        organizationId: row.organizationId,
-        status: 'PAYMENT_PENDING',
-      },
-      include: { offer: true, agent: true },
-    });
-    const { offer, agent } = purchase;
-    if (offer.expiresAt <= now) {
-      throw new AutomationError('OFFER_EXPIRED', 'Approved offer has expired');
-    }
-    if (
-      agent.status !== 'ACTIVE' ||
-      agent.revokedAt ||
-      agent.expiresAt <= now
-    ) {
-      throw new AutomationError('AGENT_INACTIVE', 'Agent is inactive');
-    }
-    return {
-      id: offer.id,
-      organizationId: offer.organizationId,
-      agentId: offer.agentId,
-      vendorId: offer.vendorId,
-      externalOfferId: offer.externalOfferId,
-      serviceCode: offer.serviceCode,
-      requestDigest: offer.requestDigest,
-      offerDigest: offer.offerDigest,
-      assetId: offer.assetId,
-      chainId: offer.chainId,
-      priceAtomic: offer.priceAtomic.toFixed(0),
-      recipientCommitment: offer.recipientCommitment,
-      expiresAt: offer.expiresAt,
-      controlledTerms:
-        offer.controlledTerms as ServiceOfferView['controlledTerms'],
-    };
+  ) => Promise<ServiceOfferView>;
+
+  /** Set by AutomationService: re-runs the execute-time checks before a retry signs. */
+  useRetryVerifier(verifier: NonNullable<X402Payments['retryVerifier']>) {
+    this.retryVerifier = verifier;
   }
 
   private async failPurchase(row: X402Payment, failureCode: string) {
