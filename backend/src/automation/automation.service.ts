@@ -382,6 +382,22 @@ export class AutomationService {
     };
   }
 
+  /** ADR-0031: the wallet x402 purchases are paid from. Top it up with a vault bill to this address. */
+  async agentWallet(organizationId: string) {
+    if (!this.x402) {
+      return {
+        vendor: 'mock' as const,
+        address: null,
+        asset: null,
+        balanceAtomic: null,
+      };
+    }
+    return {
+      vendor: 'x402' as const,
+      ...(await this.x402.wallet(organizationId)),
+    };
+  }
+
   async activateAgentPolicy(
     organizationId: string,
     actorUserId: string,

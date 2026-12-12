@@ -383,6 +383,29 @@ export class AutomationController {
     return this.automation.agents(organizationId);
   }
 
+  @Get('agent-wallet')
+  @RequireOrganizationPermission('agent:read')
+  @ApiOperation({
+    summary: 'Read the agent wallet that pays x402 sellers and its USDC float',
+  })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['vendor', 'address', 'asset', 'balanceAtomic'],
+      properties: {
+        vendor: { type: 'string', enum: ['mock', 'x402'] },
+        address: { type: 'string', nullable: true },
+        asset: { type: 'string', nullable: true },
+        balanceAtomic: { type: 'string', nullable: true },
+      },
+    },
+  })
+  agentWallet(@Param('orgId') organizationId: string) {
+    return this.automation.agentWallet(organizationId);
+  }
+
   @Get('agent-workspace')
   @RequireOrganizationPermission('agent:read')
   @ApiOperation({

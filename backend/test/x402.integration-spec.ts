@@ -436,4 +436,16 @@ describe('x402 payments (in-process seller, fake chain)', () => {
       paymentTxHash: `0x${'cd'.repeat(32)}`,
     });
   });
+
+  it('shows each business its own agent wallet and float', async () => {
+    const instance = payments();
+    const [a, b] = [randomUUID(), randomUUID()];
+    const walletA = await instance.wallet(a);
+    expect(walletA).toEqual({
+      address: walletFor(a).address.toLowerCase(),
+      asset: USDC,
+      balanceAtomic: '10000000',
+    });
+    expect((await instance.wallet(b)).address).not.toBe(walletA.address);
+  });
 });

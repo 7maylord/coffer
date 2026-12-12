@@ -94,6 +94,17 @@ export class X402Payments implements OnModuleDestroy {
     await this.prisma.$disconnect();
   }
 
+  /** The agent wallet that pays sellers, and its USDC float (ADR-0031). */
+  async wallet(organizationId: string) {
+    const { address } = await this.signer.accountFor(organizationId);
+    const asset = this.environment.CELO_USDC_ADDRESS!;
+    return {
+      address: address.toLowerCase(),
+      asset,
+      balanceAtomic: (await this.chain.usdcBalance(asset, address)).toString(),
+    };
+  }
+
   /** Pays one attempt of an approved purchase. Attempt 1 moves it to PAYMENT_PENDING. */
   async pay(input: {
     organizationId: string;

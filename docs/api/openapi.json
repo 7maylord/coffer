@@ -6304,6 +6304,67 @@
         ]
       }
     },
+    "/v1/orgs/{orgId}/agent-wallet": {
+      "get": {
+        "operationId": "Automation.agentWallet",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "vendor",
+                    "address",
+                    "asset",
+                    "balanceAtomic"
+                  ],
+                  "properties": {
+                    "vendor": {
+                      "type": "string",
+                      "enum": [
+                        "mock",
+                        "x402"
+                      ]
+                    },
+                    "address": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "asset": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "balanceAtomic": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "coffer_session": []
+          }
+        ],
+        "summary": "Read the agent wallet that pays x402 sellers and its USDC float",
+        "tags": [
+          "automation"
+        ]
+      }
+    },
     "/v1/orgs/{orgId}/agent-workspace": {
       "get": {
         "operationId": "Automation.agentWorkspace",

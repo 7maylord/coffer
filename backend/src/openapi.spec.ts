@@ -35,6 +35,7 @@ describe('generated OpenAPI', () => {
       '/v1/orgs/{orgId}/agent-purchases/{purchaseId}',
       '/v1/orgs/{orgId}/agent-purchases/{purchaseId}/approvals',
       '/v1/orgs/{orgId}/agent-purchases/{purchaseId}/execute',
+      '/v1/orgs/{orgId}/agent-wallet',
       '/v1/orgs/{orgId}/agent-workspace',
       '/v1/orgs/{orgId}/agents',
       '/v1/orgs/{orgId}/agents/{agentId}/offers',
