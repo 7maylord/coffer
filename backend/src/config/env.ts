@@ -71,6 +71,13 @@ const envSchema = z
     ),
     CELO_VAULT_FACTORY: optionalEvmAddress,
     CELO_USDC_ADDRESS: optionalEvmAddress,
+    // ADR-0031: agent purchases use the seeded mock vendor unless x402 is chosen.
+    AGENT_VENDOR: z.enum(['mock', 'x402']).default('mock'),
+    X402_VENDOR_URL: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      serviceUrl(['https:', 'http:']).optional(),
+    ),
+    X402_VENDOR_PAY_TO: optionalEvmAddress,
     VAULT_AGENT_PRIVATE_KEY: z.preprocess(
       (value) => (value === '' ? undefined : value),
       z
@@ -187,6 +194,21 @@ const envSchema = z
         path: ['GAS_TOPUP_WEI'],
         message:
           'Gas settings need min < top-up <= per-business daily cap <= global daily cap',
+      });
+    }
+    if (
+      value.AGENT_VENDOR === 'x402' &&
+      (!value.X402_VENDOR_URL ||
+        !value.X402_VENDOR_PAY_TO ||
+        !value.CELO_USDC_ADDRESS ||
+        !value.CELO_RPC_URL ||
+        value.CELO_CHAIN_ID !== 11_142_220)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['AGENT_VENDOR'],
+        message:
+          'x402 needs X402_VENDOR_URL, X402_VENDOR_PAY_TO, CELO_USDC_ADDRESS, CELO_RPC_URL and Celo Sepolia (11142220)',
       });
     }
     if (

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { vendorProfile } from './x402.js';
 import {
   ForbiddenException,
   Inject,
@@ -425,11 +426,14 @@ export class FinanceAgentOutboxProcessor implements OnModuleDestroy {
             revokedAt: null,
             expiresAt: { gt: now },
             assetId: run.actionAssetId ?? '__missing__',
-            chainId: 'mock:base',
+            chainId: vendorProfile(this.environment).chainId,
           },
           orderBy: { createdAt: 'asc' },
         });
-        const eligible = candidates.filter(isSeededProcurementAgent);
+        const { vendorId } = vendorProfile(this.environment);
+        const eligible = candidates.filter((candidate) =>
+          isSeededProcurementAgent(candidate, vendorId),
+        );
         if (eligible.length !== 1) {
           await this.prisma.financeAgentRun.update({
             where: { id: run.id },
@@ -760,17 +764,20 @@ export function financeAgentPolicyState(outcome: PolicyOutcome): string {
   return 'POLICY_DENIED';
 }
 
-export function isSeededProcurementAgent(agent: {
-  allowedActions: Prisma.JsonValue;
-  vendorAllowlist: Prisma.JsonValue;
-}): boolean {
+export function isSeededProcurementAgent(
+  agent: {
+    allowedActions: Prisma.JsonValue;
+    vendorAllowlist: Prisma.JsonValue;
+  },
+  vendorId: string = MOCK_VENDOR_ID,
+): boolean {
   return (
     Array.isArray(agent.allowedActions) &&
     agent.allowedActions.length === 1 &&
     agent.allowedActions[0] === `purchase:${MOCK_SERVICE_CODE}` &&
     Array.isArray(agent.vendorAllowlist) &&
     agent.vendorAllowlist.length === 1 &&
-    agent.vendorAllowlist[0] === MOCK_VENDOR_ID
+    agent.vendorAllowlist[0] === vendorId
   );
 }
 

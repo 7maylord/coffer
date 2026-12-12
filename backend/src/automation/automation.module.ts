@@ -16,6 +16,7 @@ import {
   MOCK_VENDOR_ADAPTER,
 } from './automation.types.js';
 import { SeededMockVendorAdapter } from './mock-vendor.adapter.js';
+import { X402VendorAdapter } from './x402.js';
 import { PrismaAutomationStore } from './prisma-automation.store.js';
 import { FinanceAgentOutboxProcessor } from './finance-agent-outbox.processor.js';
 
@@ -31,7 +32,16 @@ import { FinanceAgentOutboxProcessor } from './finance-agent-outbox.processor.js
     WeeklyReportSweep,
     SeededMockVendorAdapter,
     { provide: AUTOMATION_STORE, useExisting: PrismaAutomationStore },
-    { provide: MOCK_VENDOR_ADAPTER, useExisting: SeededMockVendorAdapter },
+    X402VendorAdapter,
+    {
+      provide: MOCK_VENDOR_ADAPTER,
+      inject: [APP_ENVIRONMENT, SeededMockVendorAdapter, X402VendorAdapter],
+      useFactory: (
+        environment: AppEnvironment,
+        mock: SeededMockVendorAdapter,
+        x402: X402VendorAdapter,
+      ) => (environment.AGENT_VENDOR === 'x402' ? x402 : mock),
+    },
     {
       provide: CFO_INFERENCE_ADAPTER,
       inject: [

@@ -19,11 +19,8 @@ import {
   type ServiceOfferView,
   type ValidatedCfoAllocation,
 } from './automation.types.js';
-import {
-  MOCK_SERVICE_CODE,
-  MOCK_VENDOR_ID,
-  MOCK_VENDOR_RECIPIENT_COMMITMENT,
-} from './mock-vendor.adapter.js';
+import { MOCK_SERVICE_CODE, MOCK_VENDOR_ID } from './mock-vendor.adapter.js';
+import { vendorProfile, type VendorProfile } from './x402.js';
 import { cfoLogSigner, verifyCfoLog } from './cfo-log.js';
 import { forecastCash } from './cash-forecast.js';
 
@@ -56,20 +53,30 @@ const cfoOutputSchema = z
   .strict();
 const vendorOfferSchema = z
   .object({
-    vendorId: z.literal(MOCK_VENDOR_ID),
-    externalOfferId: z.string().uuid(),
+    vendorId: z.string().min(1).max(192),
+    externalOfferId: z.string().regex(/^([0-9a-f-]{36}|[0-9a-f]{64})$/),
     serviceCode: z.literal(MOCK_SERVICE_CODE),
     requestDigest: z.string().regex(/^[a-f0-9]{64}$/),
-    assetId: z.literal('mock:base:usdc'),
-    chainId: z.literal('mock:base'),
+    assetId: z.string().min(1).max(192),
+    chainId: z.string().min(1).max(64),
     priceAtomic: atomic,
-    recipientCommitment: z.literal(MOCK_VENDOR_RECIPIENT_COMMITMENT),
+    recipientCommitment: z.string().regex(/^[a-f0-9]{64}$/),
     expiresAt: z.string().datetime({ offset: true }),
     controlledTerms: z
       .object({
         documentCount: z.number().int().min(1).max(100),
         classificationProfile: z.enum(['standard', 'financial']),
         deliverable: z.literal('classification-labels'),
+        // ADR-0031: what the x402 payment will be signed for.
+        x402: z
+          .object({
+            resource: z.string().url().max(2_048),
+            payTo: z.string().regex(/^0x[0-9a-f]{40}$/),
+            asset: z.string().regex(/^0x[0-9a-f]{40}$/),
+            maxTimeoutSeconds: z.number().int().positive(),
+          })
+          .strict()
+          .optional(),
       })
       .strict(),
     untrustedText: z.string().max(2_000).optional(),
@@ -88,6 +95,11 @@ export class AutomationService {
     @Inject(AssetRegistry) private readonly assets: AssetRegistry,
     @Inject(APP_ENVIRONMENT) private readonly environment: AppEnvironment,
   ) {}
+
+  /** ADR-0031: the one vendor agents may buy from in this deployment. */
+  private get vendorProfile() {
+    return vendorProfile(this.environment);
+  }
 
   async createCfoProposal(
     organizationId: string,
@@ -316,7 +328,7 @@ export class AutomationService {
     },
     now = new Date(),
   ) {
-    const value = normalizeAgentInput(input, now);
+    const value = normalizeAgentInput(input, now, this.vendorProfile);
     this.assets.require(value.assetId);
     return this.store.createAgent({
       organizationId,
@@ -350,9 +362,9 @@ export class AutomationService {
       executionEnabled: this.environment.FEATURE_AGENT_EXECUTION,
       settlementMode: 'mock' as const,
       vendor: {
-        id: MOCK_VENDOR_ID,
+        id: this.vendorProfile.vendorId,
         serviceCode: MOCK_SERVICE_CODE,
-        recipientCommitment: MOCK_VENDOR_RECIPIENT_COMMITMENT,
+        recipientCommitment: this.vendorProfile.recipientCommitment,
         untrustedTextUsedForAuthorization: false,
       },
       agents,
@@ -403,7 +415,7 @@ export class AutomationService {
       allowedRecipientCommitments: [
         ...new Set([
           ...(active?.rules.allowedRecipientCommitments ?? []),
-          MOCK_VENDOR_RECIPIENT_COMMITMENT,
+          this.vendorProfile.recipientCommitment,
         ]),
       ],
       rollingWindowSeconds: Math.max(
@@ -417,7 +429,7 @@ export class AutomationService {
       },
       vendorCapsAtomic: {
         ...active?.rules.vendorCapsAtomic,
-        [MOCK_VENDOR_ID]: agent.maxAmountAtomic,
+        [this.vendorProfile.vendorId]: agent.maxAmountAtomic,
       },
       expiresAt: expiresAt.toISOString(),
       frozen: active?.rules.frozen ?? false,
@@ -443,7 +455,7 @@ export class AutomationService {
     const agent = await this.requireActiveAgent(organizationId, agentId, now);
     if (
       !agent.allowedActions.includes('purchase:document-classification') ||
-      !agent.vendorAllowlist.includes(MOCK_VENDOR_ID)
+      !agent.vendorAllowlist.includes(this.vendorProfile.vendorId)
     ) {
       throw new AutomationError(
         'VENDOR_NOT_ALLOWED',
@@ -465,6 +477,14 @@ export class AutomationService {
     const parsed = vendorOfferSchema.safeParse(untrusted);
     if (!parsed.success) throw invalidOffer();
     const offer = parsed.data;
+    const profile = this.vendorProfile;
+    if (
+      offer.vendorId !== profile.vendorId ||
+      offer.recipientCommitment !== profile.recipientCommitment ||
+      (profile.vendorId === MOCK_VENDOR_ID) !== !offer.controlledTerms.x402
+    ) {
+      throw invalidOffer();
+    }
     const expiresAt = new Date(offer.expiresAt);
     if (
       offer.requestDigest !== requestDigest ||
@@ -511,7 +531,7 @@ export class AutomationService {
       this.requireActiveAgent(organizationId, agentId, now),
       this.requireOffer(organizationId, offerId),
     ]);
-    verifyOfferForAgent(offer, agentId, agent, now);
+    verifyOfferForAgent(offer, agentId, agent, now, this.vendorProfile);
     const requestDigest = digest({
       operation: 'agent-purchase-proposal',
       organizationId,
@@ -563,7 +583,7 @@ export class AutomationService {
             offerDigest: offer.offerDigest,
           }),
           operation: 'AGENT_SERVICE_PURCHASE',
-          environment: 'mock',
+          environment: offer.controlledTerms.x402 ? 'testnet' : 'mock',
           agentId,
           vendorId: offer.vendorId,
         },
@@ -638,7 +658,13 @@ export class AutomationService {
       this.requireActiveAgent(organizationId, purchase.agentId, now),
       this.requireOffer(organizationId, purchase.offerId),
     ]);
-    verifyOfferForAgent(offer, purchase.agentId, agent, now);
+    verifyOfferForAgent(
+      offer,
+      purchase.agentId,
+      agent,
+      now,
+      this.vendorProfile,
+    );
     await this.policies.verifyForExecution(
       organizationId,
       purchase.financialProposalId,
@@ -785,6 +811,7 @@ function normalizeAgentInput(
     expiresAt: string;
   },
   now: Date,
+  profile: VendorProfile,
 ) {
   const parsed = z
     .object({
@@ -792,8 +819,8 @@ function normalizeAgentInput(
       allowedActions: z
         .array(z.literal('purchase:document-classification'))
         .length(1),
-      assetId: z.literal('mock:base:usdc'),
-      chainId: z.literal('mock:base'),
+      assetId: z.literal(profile.assetId),
+      chainId: z.literal(profile.chainId),
       maxAmountAtomic: atomic,
       rollingBudgetAtomic: atomic,
       rollingWindowSeconds: z
@@ -802,7 +829,7 @@ function normalizeAgentInput(
         .min(60)
         .max(31_536_000)
         .default(86_400),
-      vendorAllowlist: z.array(z.literal(MOCK_VENDOR_ID)).length(1),
+      vendorAllowlist: z.array(z.literal(profile.vendorId)).length(1),
       expiresAt: z.string().datetime({ offset: true }),
     })
     .strict()
@@ -838,6 +865,7 @@ function verifyOfferForAgent(
     vendorAllowlist: string[];
   },
   now: Date,
+  profile: VendorProfile,
 ): void {
   const controlled = {
     vendorId: offer.vendorId,
@@ -855,7 +883,8 @@ function verifyOfferForAgent(
     offer.agentId !== agentId ||
     offer.offerDigest !== digest(controlled) ||
     offer.expiresAt <= now ||
-    offer.vendorId !== MOCK_VENDOR_ID ||
+    offer.vendorId !== profile.vendorId ||
+    offer.recipientCommitment !== profile.recipientCommitment ||
     !agent.vendorAllowlist.includes(offer.vendorId) ||
     offer.assetId !== agent.assetId ||
     offer.chainId !== agent.chainId ||

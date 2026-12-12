@@ -136,6 +136,13 @@ export type VendorOffer = {
     documentCount: number;
     classificationProfile: 'standard' | 'financial';
     deliverable: 'classification-labels';
+    /** ADR-0031: present only for an x402 offer; what the payment is signed for. */
+    x402?: {
+      resource: string;
+      payTo: string;
+      asset: string;
+      maxTimeoutSeconds: number;
+    };
   };
   untrustedText?: string;
 };
