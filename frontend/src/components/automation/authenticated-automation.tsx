@@ -6,6 +6,7 @@ import { useAuth } from "@/components/auth/auth-provider";
 import { Icon } from "@/components/coffer/icon";
 import { StateToast } from "@/components/ui/state-toast";
 import { CfoForecast } from "@/components/automation/cfo-forecast";
+import { AgentWalletPanel } from "@/components/automation/agent-wallet";
 import {
   ApiError,
   cofferApi,
@@ -662,6 +663,8 @@ export function AuthenticatedAgents() {
         </span>
       </section>
 
+      {organizationId && <AgentWalletPanel organizationId={organizationId} />}
+
       <div className="automation-layout agent-workspace">
         <section className="panel automation-rail">
           <div className="panel-heading">
@@ -1056,6 +1059,19 @@ function AgentReview({
                 </button>
               )}
             </>
+          )}
+          {purchase.status === "PAYMENT_PENDING" && (
+            <p className="automation-result" data-testid="x402-pending">
+              x402 payment sent once. Coffer is waiting for the chain to show it
+              paid; it is never resent.
+            </p>
+          )}
+          {purchase.paymentTxHash && (
+            <p className="automation-result" data-testid="x402-paid">
+              Paid on Celo Sepolia · <code>{purchase.paymentTxHash}</code>
+              {purchase.failureCode === "DELIVERABLE_MISSING" &&
+                " · paid, but the seller's reply was lost: follow up with them"}
+            </p>
           )}
           {purchase.mockPaymentReference && (
             <p className="automation-result">

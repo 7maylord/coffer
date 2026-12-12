@@ -756,6 +756,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/orgs/{orgId}/agent-wallet": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the agent wallet that pays x402 sellers and its USDC float */
+    get: operations["Automation.agentWallet"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/orgs/{orgId}/agent-workspace": {
     parameters: {
       query?: never;
@@ -886,176 +903,6 @@ export interface paths {
     put?: never;
     /** Revalidate approval and complete mock vendor fulfillment */
     post: operations["Automation.executePurchase"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/payroll/imports": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Import a strict synthetic encrypted payroll CSV */
-    post: operations["Payroll.importPayroll"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/payroll/batches": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List bounded payroll batch summaries */
-    get: operations["Payroll.batches"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/payroll/batches/{batchId}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Read and audit a finance-scoped payroll batch */
-    get: operations["Payroll.batch"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/payroll/batches/{batchId}/audit": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Read a purpose-limited redacted payroll audit view */
-    get: operations["Payroll.auditView"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/payroll/batches/{batchId}/approve": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Approve the exact immutable payroll manifest */
-    post: operations["Payroll.approve"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/payroll/batches/{batchId}/analysis": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Run deterministic payroll analysis */
-    post: operations["Payroll.analyze"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/payroll/batches/{batchId}/payouts": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Prepare one unsigned Celo token transfer per approved payroll line */
-    post: operations["Payroll.preparePayout"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/orgs/{orgId}/payroll/batches/{batchId}/payouts/items/{itemId}/reconcile": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Verify one final testnet payroll transfer against chain RPC */
-    post: operations["Payroll.reconcilePayoutItem"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/me/payslips": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List only the authenticated employee own payslips */
-    get: operations["Payslip.payslips"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/me/payslips/{lineId}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Read only the authenticated employee own payslip */
-    get: operations["Payslip.payslip"];
-    put?: never;
-    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1242,6 +1089,176 @@ export interface paths {
     };
     /** What a wallet needs to pay this invoice into the business vault */
     get: operations["PublicVaultInvoice.vault"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/payroll/imports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Import a strict synthetic encrypted payroll CSV */
+    post: operations["Payroll.importPayroll"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/payroll/batches": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List bounded payroll batch summaries */
+    get: operations["Payroll.batches"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/payroll/batches/{batchId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read and audit a finance-scoped payroll batch */
+    get: operations["Payroll.batch"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/payroll/batches/{batchId}/audit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a purpose-limited redacted payroll audit view */
+    get: operations["Payroll.auditView"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/payroll/batches/{batchId}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Approve the exact immutable payroll manifest */
+    post: operations["Payroll.approve"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/payroll/batches/{batchId}/analysis": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Run deterministic payroll analysis */
+    post: operations["Payroll.analyze"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/payroll/batches/{batchId}/payouts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Prepare one unsigned Celo token transfer per approved payroll line */
+    post: operations["Payroll.preparePayout"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/payroll/batches/{batchId}/payouts/items/{itemId}/reconcile": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Verify one final testnet payroll transfer against chain RPC */
+    post: operations["Payroll.reconcilePayoutItem"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/me/payslips": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List only the authenticated employee own payslips */
+    get: operations["Payslip.payslips"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/me/payslips/{lineId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read only the authenticated employee own payslip */
+    get: operations["Payslip.payslip"];
     put?: never;
     post?: never;
     delete?: never;
@@ -4035,6 +4052,31 @@ export interface operations {
       };
     };
   };
+  "Automation.agentWallet": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** @enum {string} */
+            vendor: "mock" | "x402";
+            address: string | null;
+            asset: string | null;
+            balanceAtomic: string | null;
+          };
+        };
+      };
+    };
+  };
   "Automation.agentWorkspace": {
     parameters: {
       query?: never;
@@ -4125,12 +4167,14 @@ export interface operations {
               status:
                 | "CLAIMED"
                 | "AWAITING_APPROVAL"
+                | "PAYMENT_PENDING"
                 | "COMPLETED"
                 | "DENIED"
                 | "FAILED";
               requestDigest: string;
               failureCode: string | null;
               mockPaymentReference: string | null;
+              paymentTxHash: string | null;
               deliverable: {
                 [key: string]: unknown;
               } | null;
@@ -4351,12 +4395,14 @@ export interface operations {
             status:
               | "CLAIMED"
               | "AWAITING_APPROVAL"
+              | "PAYMENT_PENDING"
               | "COMPLETED"
               | "DENIED"
               | "FAILED";
             requestDigest: string;
             failureCode: string | null;
             mockPaymentReference: string | null;
+            paymentTxHash: string | null;
             deliverable: {
               [key: string]: unknown;
             } | null;
@@ -4399,12 +4445,14 @@ export interface operations {
             status:
               | "CLAIMED"
               | "AWAITING_APPROVAL"
+              | "PAYMENT_PENDING"
               | "COMPLETED"
               | "DENIED"
               | "FAILED";
             requestDigest: string;
             failureCode: string | null;
             mockPaymentReference: string | null;
+            paymentTxHash: string | null;
             deliverable: {
               [key: string]: unknown;
             } | null;
@@ -4505,12 +4553,14 @@ export interface operations {
             status:
               | "CLAIMED"
               | "AWAITING_APPROVAL"
+              | "PAYMENT_PENDING"
               | "COMPLETED"
               | "DENIED"
               | "FAILED";
             requestDigest: string;
             failureCode: string | null;
             mockPaymentReference: string | null;
+            paymentTxHash: string | null;
             deliverable: {
               [key: string]: unknown;
             } | null;
@@ -4519,6 +4569,260 @@ export interface operations {
             version: number;
           };
         };
+      };
+    };
+  };
+  "Vault.overview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.bind": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.payees": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.confirmAddress": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        payeeId: string;
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.bills": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.createBill": {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+        "X-CSRF-Token": string;
+      };
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.readBill": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /** Format: binary */
+          image: string;
+        };
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.refresh": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        billId: string;
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.invoices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.reconcileInvoice": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        vaultInvoiceId: string;
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "Vault.reconcile": {
+    parameters: {
+      query?: never;
+      header: {
+        "X-CSRF-Token": string;
+      };
+      path: {
+        billId: string;
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  "PublicVaultInvoice.vault": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        publicToken: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
@@ -4994,260 +5298,6 @@ export interface operations {
             confidentiality: string;
           };
         };
-      };
-    };
-  };
-  "Vault.overview": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.bind": {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.payees": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.confirmAddress": {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        payeeId: string;
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.bills": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.createBill": {
-    parameters: {
-      query?: never;
-      header: {
-        "Idempotency-Key": string;
-        "X-CSRF-Token": string;
-      };
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.readBill": {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "multipart/form-data": {
-          /** Format: binary */
-          image: string;
-        };
-      };
-    };
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.refresh": {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        billId: string;
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.invoices": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.reconcileInvoice": {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        vaultInvoiceId: string;
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "Vault.reconcile": {
-    parameters: {
-      query?: never;
-      header: {
-        "X-CSRF-Token": string;
-      };
-      path: {
-        billId: string;
-        orgId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-    };
-  };
-  "PublicVaultInvoice.vault": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        publicToken: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
       };
     };
   };

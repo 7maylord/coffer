@@ -234,6 +234,7 @@ function purchase(overrides: Record<string, unknown> = {}) {
     requestDigest: "e".repeat(64),
     failureCode: null,
     mockPaymentReference: null,
+    paymentTxHash: null,
     deliverable: null,
     completedAt: null,
     version: 2,
@@ -598,5 +599,61 @@ test("CFO forecast shows exact daily amounts and the signed log state", async ({
   // ADR-0030: the day cash dips into the reserve must be visible, not buried.
   await expect(page.getByTestId("floor-breach")).toContainText(
     "below the 1 set aside in buckets on 2026-12-10",
+  );
+});
+
+// ADR-0031: an x402 payment is a claim until the chain shows it, and the float
+// address is what the owner funds.
+test("x402 shows the agent float and a payment that is waiting on the chain", async ({
+  page,
+}) => {
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/agent-wallet`, (route) =>
+    route.fulfill({
+      status: 200,
+      json: {
+        vendor: "x402",
+        address: "0x00000000000000000000000000000000000000f1",
+        asset: "0x01c5c0122039549ad1493b8220cabedd739bc44e",
+        balanceAtomic: "2500000",
+      },
+    }),
+  );
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/agent-workspace`, (route) =>
+    route.fulfill({
+      status: 200,
+      json: agentWorkspace(
+        true,
+        [offer()],
+        [purchase({ status: "PAYMENT_PENDING" })],
+      ),
+    }),
+  );
+
+  await page.goto("/agents");
+  await expect(page.getByTestId("agent-wallet")).toContainText(
+    "0x00000000000000000000000000000000000000f1",
+  );
+  await expect(page.getByTestId("agent-wallet")).toContainText("2.5 USDC");
+  await expect(page.getByTestId("x402-pending")).toContainText(
+    "it is never resent",
+  );
+});
+
+test("the mock vendor hides the agent wallet", async ({ page }) => {
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/agent-wallet`, (route) =>
+    route.fulfill({
+      status: 200,
+      json: { vendor: "mock", address: null, asset: null, balanceAtomic: null },
+    }),
+  );
+  await page.route(`**/api/coffer/v1/orgs/${orgId}/agent-workspace`, (route) =>
+    route.fulfill({ status: 200, json: agentWorkspace(false) }),
+  );
+  await page.goto("/agents");
+  await expect(
+    page.getByText("Disabled by default", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "Agent wallet" })).toHaveCount(
+    0,
   );
 });

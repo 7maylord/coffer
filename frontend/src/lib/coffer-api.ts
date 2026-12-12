@@ -545,7 +545,8 @@ const offerSchema = z
     organizationId: z.uuid(),
     agentId: z.uuid(),
     vendorId: z.string(),
-    externalOfferId: z.uuid(),
+    // A UUID from the mock vendor, a digest of the seller's 402 for x402 (ADR-0031).
+    externalOfferId: z.string().regex(/^([0-9a-f-]{36}|[0-9a-f]{64})$/),
     serviceCode: z.string(),
     requestDigest: z.string().regex(/^[a-f0-9]{64}$/),
     offerDigest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -558,6 +559,15 @@ const offerSchema = z
         documentCount: z.number().int(),
         classificationProfile: z.enum(["standard", "financial"]),
         deliverable: z.literal("classification-labels"),
+        x402: z
+          .object({
+            resource: z.string(),
+            payTo: z.string(),
+            asset: z.string(),
+            maxTimeoutSeconds: z.number().int(),
+          })
+          .strict()
+          .optional(),
       })
       .strict(),
     expiresAt: z.iso.datetime(),
@@ -592,6 +602,7 @@ const purchaseSchema = z
     status: z.enum([
       "CLAIMED",
       "AWAITING_APPROVAL",
+      "PAYMENT_PENDING",
       "COMPLETED",
       "DENIED",
       "FAILED",
@@ -599,6 +610,7 @@ const purchaseSchema = z
     requestDigest: z.string().regex(/^[a-f0-9]{64}$/),
     failureCode: z.string().nullable(),
     mockPaymentReference: z.string().nullable(),
+    paymentTxHash: z.string().nullable(),
     deliverable: z.record(z.string(), z.unknown()).nullable(),
     completedAt: z.iso.datetime().nullable(),
     version: z.number().int(),
@@ -607,6 +619,15 @@ const purchaseSchema = z
 const purchaseWithProposalSchema = purchaseSchema.extend({
   financialProposal: financialProposalSchema.nullable(),
 });
+const agentWalletSchema = z
+  .object({
+    vendor: z.enum(["mock", "x402"]),
+    address: z.string().nullable(),
+    asset: z.string().nullable(),
+    balanceAtomic: z.string().regex(/^\d+$/).nullable(),
+  })
+  .strict();
+export type AgentWallet = z.infer<typeof agentWalletSchema>;
 const agentWorkspaceSchema = z
   .object({
     executionEnabled: z.boolean(),
@@ -1609,6 +1630,11 @@ export const cofferApi = {
     request(
       `/v1/orgs/${encodeURIComponent(organizationId)}/ai/cfo/log`,
       cfoLogSchema,
+    ),
+  agentWallet: (organizationId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/agent-wallet`,
+      agentWalletSchema,
     ),
   agentWorkspace: (organizationId: string) =>
     request(
