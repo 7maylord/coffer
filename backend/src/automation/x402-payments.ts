@@ -1,11 +1,20 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
-import { Prisma, PrismaClient, type X402Payment } from '@prisma/client';
+import {
+  Prisma,
+  PrismaClient,
+  type X402Payment,
+  type X402PaymentState,
+} from '@prisma/client';
 import { z } from 'zod';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
 import { AGENT_SIGNER, type AgentSigner } from '../vault/agent-keys.js';
 import { AutomationError, type ServiceOfferView } from './automation.types.js';
-import { X402_CHAIN, type X402Chain } from './x402-chain.js';
+import {
+  X402_CHAIN,
+  type SettlementState,
+  type X402Chain,
+} from './x402-chain.js';
 import {
   CELO_SEPOLIA,
   decodeHeader,
@@ -17,6 +26,16 @@ import {
 
 type Hex = `0x${string}`;
 const MAX_WINDOW_SECONDS = 300;
+const MAX_ATTEMPTS = 3;
+const SWEEP_MS = 60_000;
+/** Margin for our clock against block time before calling a signature dead. */
+const CLOCK_SKEW_MS = 60_000;
+const OPEN: X402PaymentState[] = [
+  'SENT',
+  'SETTLEMENT_CLAIMED',
+  'DECLINED',
+  'UNKNOWN',
+];
 
 const receiptSchema = z
   .object({ success: z.boolean(), transaction: z.string().max(100) })
@@ -54,6 +73,8 @@ type Outcome = {
 @Injectable()
 export class X402Payments implements OnModuleDestroy {
   private readonly prisma: PrismaClient;
+  private timer?: NodeJS.Timeout;
+  private running?: Promise<void>;
 
   constructor(
     @Inject(APP_ENVIRONMENT) private readonly environment: AppEnvironment,
@@ -68,6 +89,8 @@ export class X402Payments implements OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+    await this.running;
     await this.prisma.$disconnect();
   }
 
@@ -280,14 +303,12 @@ export class X402Payments implements OnModuleDestroy {
     const row = await this.prisma.x402Payment.findUniqueOrThrow({
       where: { id: paymentId },
     });
-    if (
-      row.state === 'SETTLED' ||
-      row.state === 'EXPIRED' ||
-      row.state === 'MISMATCH'
-    ) {
-      return row;
-    }
-    const found = await this.chain.findSettlement({
+    if (!OPEN.includes(row.state)) return row;
+    return this.apply(row, await this.find(row), now);
+  }
+
+  private find(row: X402Payment) {
+    return this.chain.findSettlement({
       asset: row.asset,
       payer: row.payer,
       payTo: row.payTo,
@@ -295,6 +316,9 @@ export class X402Payments implements OnModuleDestroy {
       nonce: row.nonce,
       fromBlock: BigInt(row.fromBlock.toFixed()),
     });
+  }
+
+  private async apply(row: X402Payment, found: SettlementState, now: Date) {
     if (found.state === 'SETTLED') {
       return this.prisma.$transaction(async (tx) => {
         const settled = await tx.x402Payment.update({
@@ -346,5 +370,129 @@ export class X402Payments implements OnModuleDestroy {
       });
     }
     return row;
+  }
+
+  /**
+   * Resolves every open attempt from the chain. A signature that is past
+   * `validBefore` and still unused can never move money, so only then does a
+   * decline get a new attempt and an unknown one fail.
+   */
+  async reconcileOnce(now = new Date()) {
+    // ponytail: first 100 open attempts across businesses; page past that.
+    const open = await this.prisma.x402Payment.findMany({
+      where: { state: { in: OPEN } },
+      orderBy: { createdAt: 'asc' },
+      take: 100,
+    });
+    for (const row of open) {
+      try {
+        await this.reconcile(row, now);
+      } catch {
+        // Retried on the next sweep.
+      }
+    }
+  }
+
+  private async reconcile(row: X402Payment, now: Date) {
+    const found = await this.find(row);
+    if (found.state !== 'UNUSED') return this.apply(row, found, now);
+    if (now.getTime() < row.validBefore.getTime() + CLOCK_SKEW_MS) return row;
+
+    const declined = row.state === 'DECLINED';
+    // Claim the dead attempt first so two sweeps can't both retry it.
+    const claimed = await this.prisma.x402Payment.updateMany({
+      where: { id: row.id, state: row.state },
+      data: {
+        state: 'EXPIRED',
+        failureCode: declined ? 'SELLER_DECLINED' : 'PAYMENT_EXPIRED',
+      },
+    });
+    if (claimed.count !== 1) return row;
+    if (!declined || row.attempt >= MAX_ATTEMPTS) {
+      return this.failPurchase(
+        row,
+        declined ? 'SELLER_DECLINED' : 'PAYMENT_EXPIRED',
+      );
+    }
+    try {
+      const offer = await this.approvedOffer(row, now);
+      return await this.pay({
+        organizationId: row.organizationId,
+        purchaseId: row.purchaseId,
+        offer,
+        attempt: row.attempt + 1,
+        now,
+      });
+    } catch (error) {
+      return this.failPurchase(
+        row,
+        error instanceof AutomationError ? error.code : 'RETRY_FAILED',
+      );
+    }
+  }
+
+  /** The approved offer, still in date and with its agent still active, or a refusal. */
+  private async approvedOffer(
+    row: X402Payment,
+    now: Date,
+  ): Promise<ServiceOfferView> {
+    const purchase = await this.prisma.agentPurchase.findFirstOrThrow({
+      where: {
+        id: row.purchaseId,
+        organizationId: row.organizationId,
+        status: 'PAYMENT_PENDING',
+      },
+      include: { offer: true, agent: true },
+    });
+    const { offer, agent } = purchase;
+    if (offer.expiresAt <= now) {
+      throw new AutomationError('OFFER_EXPIRED', 'Approved offer has expired');
+    }
+    if (
+      agent.status !== 'ACTIVE' ||
+      agent.revokedAt ||
+      agent.expiresAt <= now
+    ) {
+      throw new AutomationError('AGENT_INACTIVE', 'Agent is inactive');
+    }
+    return {
+      id: offer.id,
+      organizationId: offer.organizationId,
+      agentId: offer.agentId,
+      vendorId: offer.vendorId,
+      externalOfferId: offer.externalOfferId,
+      serviceCode: offer.serviceCode,
+      requestDigest: offer.requestDigest,
+      offerDigest: offer.offerDigest,
+      assetId: offer.assetId,
+      chainId: offer.chainId,
+      priceAtomic: offer.priceAtomic.toFixed(0),
+      recipientCommitment: offer.recipientCommitment,
+      expiresAt: offer.expiresAt,
+      controlledTerms:
+        offer.controlledTerms as ServiceOfferView['controlledTerms'],
+    };
+  }
+
+  private async failPurchase(row: X402Payment, failureCode: string) {
+    await this.prisma.agentPurchase.updateMany({
+      where: {
+        id: row.purchaseId,
+        organizationId: row.organizationId,
+        status: 'PAYMENT_PENDING',
+      },
+      data: { status: 'FAILED', failureCode, version: { increment: 1 } },
+    });
+    return this.prisma.x402Payment.findUniqueOrThrow({ where: { id: row.id } });
+  }
+
+  start(): void {
+    const tick = () => {
+      this.running ??= this.reconcileOnce()
+        .catch(() => undefined)
+        .finally(() => (this.running = undefined));
+    };
+    tick();
+    this.timer ??= setInterval(tick, SWEEP_MS);
   }
 }

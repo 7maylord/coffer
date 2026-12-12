@@ -33,7 +33,6 @@ describe('x402 payments (in-process seller, fake chain)', () => {
   const prisma = new PrismaClient({
     datasourceUrl: parseEnvironment().DATABASE_URL,
   });
-  const agentAccount: LocalAccount = privateKeyToAccount(generatePrivateKey());
   // Fake chain: which authorizations were used, and whom they paid.
   const used = new Map<string, { to: string; value: bigint; tx: string }>();
   let float = 10_000_000n;
@@ -52,7 +51,15 @@ describe('x402 payments (in-process seller, fake chain)', () => {
   let server: Server;
   let url = '';
   let behaviour: Behaviour = 'settle';
-  let paidRequests = 0;
+  // Paid requests per payer, so one test's leftovers don't count in another's.
+  const requests = new Map<string, number>();
+  // One wallet per business, like the sealed keystore.
+  const wallets = new Map<string, LocalAccount>();
+  const walletFor = (organizationId: string) => {
+    if (!wallets.has(organizationId))
+      wallets.set(organizationId, privateKeyToAccount(generatePrivateKey()));
+    return wallets.get(organizationId)!;
+  };
   let signatureValid = false;
 
   beforeAll(async () => {
@@ -64,13 +71,16 @@ describe('x402 payments (in-process seller, fake chain)', () => {
           response.end('{}');
           return;
         }
-        paidRequests += 1;
         const payment = decodeHeader(header) as {
           payload: { signature: `0x${string}`; authorization: Authorization };
         };
         const auth = payment.payload.authorization;
+        requests.set(
+          auth.from.toLowerCase(),
+          (requests.get(auth.from.toLowerCase()) ?? 0) + 1,
+        );
         signatureValid = await verifyTypedData({
-          address: agentAccount.address,
+          address: auth.from,
           domain: {
             name: 'USDC',
             version: '2',
@@ -164,7 +174,7 @@ describe('x402 payments (in-process seller, fake chain)', () => {
     });
     return new X402Payments(
       environment,
-      { accountFor: async () => agentAccount },
+      { accountFor: async (organizationId) => walletFor(organizationId) },
       chain,
     );
   }
@@ -174,6 +184,9 @@ describe('x402 payments (in-process seller, fake chain)', () => {
     const { id: organizationId } = await prisma.organization.create({
       data: { slug: `x402-${randomUUID()}`, name: 'x402 Fixture' },
     });
+    const agentAccount = walletFor(organizationId);
+    const paidRequests = () =>
+      requests.get(agentAccount.address.toLowerCase()) ?? 0;
     const { id: ownerUserId } = await prisma.user.create({
       data: { displayName: 'x402 Owner' },
     });
@@ -258,22 +271,24 @@ describe('x402 payments (in-process seller, fake chain)', () => {
         where: { id: purchase.id },
         include: { x402Payments: true },
       });
-    return { pay, read };
+    const instance = payments();
+    const reconcile = (secondsFromNow: number) =>
+      instance.reconcileOnce(new Date(Date.now() + secondsFromNow * 1000));
+    return { pay, read, reconcile, paidRequests };
   }
 
   beforeEach(() => {
     behaviour = 'settle';
-    paidRequests = 0;
     signatureValid = false;
     float = 10_000_000n;
   });
 
   it('pays once with a valid agent signature and completes only after the chain shows it', async () => {
-    const { pay, read } = await approvedPurchase();
+    const { pay, read, paidRequests } = await approvedPurchase();
     await pay();
     const purchase = await read();
     expect(signatureValid).toBe(true);
-    expect(paidRequests).toBe(1);
+    expect(paidRequests()).toBe(1);
     expect(purchase).toMatchObject({
       status: 'COMPLETED',
       paymentTxHash: `0x${'ab'.repeat(32)}`,
@@ -289,9 +304,9 @@ describe('x402 payments (in-process seller, fake chain)', () => {
 
   it('signs nothing when the agent float is below the price', async () => {
     float = 99_999n;
-    const { pay, read } = await approvedPurchase();
+    const { pay, read, paidRequests } = await approvedPurchase();
     await expect(pay()).rejects.toMatchObject({ code: 'FLOAT_TOO_LOW' });
-    expect(paidRequests).toBe(0);
+    expect(paidRequests()).toBe(0);
     expect(await read()).toMatchObject({
       status: 'AWAITING_APPROVAL',
       x402Payments: [],
@@ -300,10 +315,10 @@ describe('x402 payments (in-process seller, fake chain)', () => {
 
   it('never resends after a dropped connection and leaves the money unknown, not failed', async () => {
     behaviour = 'reset';
-    const { pay, read } = await approvedPurchase();
+    const { pay, read, paidRequests } = await approvedPurchase();
     await pay();
     const purchase = await read();
-    expect(paidRequests).toBe(1);
+    expect(paidRequests()).toBe(1);
     expect(purchase.status).toBe('PAYMENT_PENDING');
     expect(purchase.x402Payments[0]).toMatchObject({
       state: 'UNKNOWN',
@@ -313,21 +328,21 @@ describe('x402 payments (in-process seller, fake chain)', () => {
 
   it('finds a payment the seller settled even when its reply was lost', async () => {
     behaviour = 'lost-reply';
-    const { pay, read } = await approvedPurchase();
+    const { pay, read, paidRequests } = await approvedPurchase();
     await pay();
     expect(await read()).toMatchObject({
       status: 'COMPLETED',
       failureCode: 'DELIVERABLE_MISSING',
       x402Payments: [expect.objectContaining({ state: 'SETTLED' })],
     });
-    expect(paidRequests).toBe(1);
+    expect(paidRequests()).toBe(1);
   });
 
   it('records a decline without paying or retrying', async () => {
     behaviour = 'decline';
-    const { pay, read } = await approvedPurchase();
+    const { pay, read, paidRequests } = await approvedPurchase();
     await pay();
-    expect(paidRequests).toBe(1);
+    expect(paidRequests()).toBe(1);
     expect(await read()).toMatchObject({
       status: 'PAYMENT_PENDING',
       x402Payments: [expect.objectContaining({ state: 'DECLINED' })],
@@ -346,10 +361,79 @@ describe('x402 payments (in-process seller, fake chain)', () => {
   });
 
   it('lets only one of two concurrent executes send a signature', async () => {
-    const { pay, read } = await approvedPurchase();
+    const { pay, read, paidRequests } = await approvedPurchase();
     const results = await Promise.allSettled([pay(), pay()]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    expect(paidRequests).toBe(1);
+    expect(paidRequests()).toBe(1);
     expect((await read()).x402Payments).toHaveLength(1);
+  });
+
+  // ADR-0031: an unused signature stays valid until validBefore, so a retry
+  // signed earlier could be settled alongside it: both would pay.
+  it('retries a decline only after the old signature expired unused, then completes', async () => {
+    behaviour = 'decline';
+    const { pay, read, reconcile, paidRequests } = await approvedPurchase();
+    await pay();
+    await reconcile(60);
+    expect(paidRequests()).toBe(1);
+    behaviour = 'settle';
+    await reconcile(600);
+    const purchase = await read();
+    expect(paidRequests()).toBe(2);
+    expect(purchase.status).toBe('COMPLETED');
+    const [first, second] = purchase.x402Payments.sort(
+      (a, b) => a.attempt - b.attempt,
+    );
+    expect(first).toMatchObject({
+      state: 'EXPIRED',
+      failureCode: 'SELLER_DECLINED',
+    });
+    expect(second).toMatchObject({ attempt: 2, state: 'SETTLED' });
+    expect(second!.nonce).not.toBe(first!.nonce);
+  });
+
+  it('gives up after three declines', async () => {
+    behaviour = 'decline';
+    const { pay, read, reconcile, paidRequests } = await approvedPurchase();
+    await pay();
+    await reconcile(600);
+    await reconcile(1200);
+    await reconcile(1800);
+    expect(paidRequests()).toBe(3);
+    expect(await read()).toMatchObject({
+      status: 'FAILED',
+      failureCode: 'SELLER_DECLINED',
+    });
+  });
+
+  it('never retries an unknown outcome: once expired unused it fails', async () => {
+    behaviour = 'reset';
+    const { pay, read, reconcile, paidRequests } = await approvedPurchase();
+    await pay();
+    await reconcile(600);
+    expect(paidRequests()).toBe(1);
+    expect(await read()).toMatchObject({
+      status: 'FAILED',
+      failureCode: 'PAYMENT_EXPIRED',
+      x402Payments: [expect.objectContaining({ state: 'EXPIRED' })],
+    });
+  });
+
+  it('settles a "declined" attempt the seller paid anyway, without retrying', async () => {
+    behaviour = 'decline';
+    const { pay, read, reconcile, paidRequests } = await approvedPurchase();
+    await pay();
+    const [declined] = (await read()).x402Payments;
+    used.set(declined!.nonce, {
+      to: PAY_TO,
+      value: 100_000n,
+      tx: `0x${'cd'.repeat(32)}`,
+    });
+    await reconcile(600);
+    expect(paidRequests()).toBe(1);
+    expect(await read()).toMatchObject({
+      status: 'COMPLETED',
+      paymentTxHash: `0x${'cd'.repeat(32)}`,
+    });
   });
 });

@@ -8,6 +8,7 @@ import { FinanceAgentOutboxProcessor } from './automation/finance-agent-outbox.p
 import { VaultOutboxProcessor } from './vault/vault-outbox.processor.js';
 import { ReminderSweep } from './invoices/reminders.js';
 import { WeeklyReportSweep } from './automation/weekly-report.js';
+import { X402Payments } from './automation/x402-payments.js';
 
 async function bootstrap() {
   loadLocalEnvironment();
@@ -23,6 +24,8 @@ async function bootstrap() {
   app.get(VaultOutboxProcessor).start();
   app.get(ReminderSweep).start();
   app.get(WeeklyReportSweep).start();
+  // Null unless AGENT_VENDOR=x402 is configured (ADR-0031).
+  app.get(X402Payments, { strict: false })?.start();
   safeLogger.write({ event: 'application_ready', level: 'info' });
 }
 try {
