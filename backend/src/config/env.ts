@@ -73,9 +73,18 @@ const envSchema = z
     CELO_USDC_ADDRESS: optionalEvmAddress,
     // ADR-0031: agent purchases use the seeded mock vendor unless x402 is chosen.
     AGENT_VENDOR: z.enum(['mock', 'x402']).default('mock'),
+    // Signed payments travel in headers: https only, plain http just for a loopback test seller.
     X402_VENDOR_URL: z.preprocess(
       (value) => (value === '' ? undefined : value),
-      serviceUrl(['https:', 'http:']).optional(),
+      serviceUrl(['https:', 'http:'])
+        .refine((value) => {
+          const url = new URL(value);
+          return (
+            url.protocol === 'https:' ||
+            ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+          );
+        }, 'x402 seller must use https')
+        .optional(),
     ),
     X402_VENDOR_PAY_TO: optionalEvmAddress,
     VAULT_AGENT_PRIVATE_KEY: z.preprocess(

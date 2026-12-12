@@ -139,6 +139,19 @@ describe('X402VendorAdapter', () => {
 });
 
 describe('x402 configuration', () => {
+  it('refuses a plain-http seller that is not on this machine', () => {
+    expect(() =>
+      parseEnvironment({
+        AGENT_VENDOR: 'x402',
+        X402_VENDOR_URL: 'http://seller.example.test/classify',
+        X402_VENDOR_PAY_TO: PAY_TO,
+        CELO_USDC_ADDRESS: USDC,
+        CELO_RPC_URL: 'https://rpc.example.test',
+        CELO_CHAIN_ID: '11142220',
+      }),
+    ).toThrow();
+  });
+
   it('refuses x402 outside Celo Sepolia', () => {
     expect(() =>
       parseEnvironment({
