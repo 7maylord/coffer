@@ -93,13 +93,17 @@ export class X402Payments implements OnModuleDestroy {
   }
 
   /** The agent wallet that pays sellers, and its USDC float (ADR-0031). */
+  // Read-only and ungated by the live flags: the owner needs the address to fund
+  // the float before turning payments on. It never creates or unseals a key.
   async wallet(organizationId: string) {
-    const { address } = await this.signer.accountFor(organizationId);
+    const address = await this.signer.addressFor(organizationId);
     const asset = this.environment.CELO_USDC_ADDRESS!;
     return {
-      address: address.toLowerCase(),
+      address: address?.toLowerCase() ?? null,
       asset,
-      balanceAtomic: (await this.chain.usdcBalance(asset, address)).toString(),
+      balanceAtomic: address
+        ? (await this.chain.usdcBalance(asset, address)).toString()
+        : null,
     };
   }
 

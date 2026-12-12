@@ -44,6 +44,17 @@ describe('LocalKeystoreSigner (Postgres)', () => {
     ).toBe(1);
   });
 
+  // A read (the x402 wallet panel) must never mint a key as a side effect.
+  it('reads the agent address without creating a key', async () => {
+    const id = await organization();
+    expect(await signer.addressFor(id)).toBeNull();
+    expect(
+      await prisma.vaultAgent.count({ where: { organizationId: id } }),
+    ).toBe(0);
+    const account = await signer.accountFor(id);
+    expect(await signer.addressFor(id)).toBe(account.address.toLowerCase());
+  });
+
   it('gives different businesses different agents', async () => {
     const [a, b] = await Promise.all([organization(), organization()]);
     expect((await signer.accountFor(a)).address).not.toBe(

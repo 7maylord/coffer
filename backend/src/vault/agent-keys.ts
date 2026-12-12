@@ -13,6 +13,8 @@ import type { Address } from './vault-chain.js';
 /** Signs for one business's vault agent. A KMS-backed signer can replace the local store (ADR-0024). */
 export interface AgentSigner {
   accountFor(organizationId: string): Promise<LocalAccount>;
+  /** The agent address if a key exists. Read-only: never creates or unseals a key. */
+  addressFor(organizationId: string): Promise<Address | null>;
 }
 
 export const AGENT_SIGNER = Symbol('AGENT_SIGNER');
@@ -72,6 +74,14 @@ export class LocalKeystoreSigner implements AgentSigner, OnModuleDestroy {
       ? decodeKey(environment.ENCRYPTION_KEY_BASE64)
       : null;
     this.keyVersion = environment.ENCRYPTION_KEY_VERSION;
+  }
+
+  async addressFor(organizationId: string) {
+    const row = await this.prisma.vaultAgent.findUnique({
+      where: { organizationId },
+      select: { address: true },
+    });
+    return (row?.address as Address | undefined) ?? null;
   }
 
   async accountFor(organizationId: string) {

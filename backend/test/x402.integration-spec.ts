@@ -179,7 +179,11 @@ describe('x402 payments (in-process seller, fake chain)', () => {
     });
     const instance = new X402Payments(
       environment,
-      { accountFor: async (organizationId) => walletFor(organizationId) },
+      {
+        accountFor: async (organizationId) => walletFor(organizationId),
+        addressFor: async (organizationId) =>
+          wallets.get(organizationId)?.address ?? null,
+      },
       chain,
     );
     instance.useRetryVerifier(async (_organizationId, purchaseId) => {
@@ -457,6 +461,15 @@ describe('x402 payments (in-process seller, fake chain)', () => {
   it('shows each business its own agent wallet and float', async () => {
     const instance = payments();
     const [a, b] = [randomUUID(), randomUUID()];
+    // No key yet: the read shows nothing rather than creating one.
+    expect(await instance.wallet(a)).toEqual({
+      address: null,
+      asset: USDC,
+      balanceAtomic: null,
+    });
+    expect(wallets.has(a)).toBe(false);
+    walletFor(a);
+    walletFor(b);
     const walletA = await instance.wallet(a);
     expect(walletA).toEqual({
       address: walletFor(a).address.toLowerCase(),
