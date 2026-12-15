@@ -1,3 +1,4 @@
+import { RampService } from './vault/ramp.js';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 import { parseEnvironment } from './config/env.js';
@@ -26,6 +27,7 @@ async function bootstrap() {
   app.get(WeeklyReportSweep).start();
   // Null unless AGENT_VENDOR=x402 is configured (ADR-0031).
   app.get(X402Payments, { strict: false })?.start();
+  app.get(RampService).start();
   safeLogger.write({ event: 'application_ready', level: 'info' });
 }
 try {

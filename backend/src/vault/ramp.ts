@@ -8,6 +8,8 @@ import {
 } from '@nestjs/common';
 import { Prisma, PrismaClient, type RampOrder } from '@prisma/client';
 import { APP_ENVIRONMENT, type AppEnvironment } from '../config/env.js';
+import type { Hex } from 'viem';
+import { VAULT_CHAIN, type VaultChain } from './vault-chain.js';
 import { VAULT_STORE, type VaultStore } from './vault.types.js';
 
 /** ADR-0032: what Coffer needs from a fiat on-ramp. A real provider implements the same three calls. */
@@ -39,7 +41,7 @@ const MINUTE = 60_000;
 const MOCK_KOBO_PER_USDC = 160_000n;
 
 export class MockRampProvider implements RampProvider {
-  readonly name = 'mock';
+  readonly name: string = 'mock';
 
   constructor(private readonly clock: () => Date = () => new Date()) {}
 
@@ -100,11 +102,18 @@ export function utcDayStart(now: Date): Date {
 @Injectable()
 export class RampService implements OnModuleDestroy {
   private readonly prisma: PrismaClient;
+  private timer?: NodeJS.Timeout;
+  private running?: Promise<void>;
 
   constructor(
     @Inject(APP_ENVIRONMENT) private readonly environment: AppEnvironment,
     @Inject(VAULT_STORE) private readonly vaults: Pick<VaultStore, 'binding'>,
     @Inject(RAMP_PROVIDER) private readonly provider: RampProvider | null,
+    @Inject(VAULT_CHAIN)
+    private readonly chain: Pick<
+      VaultChain,
+      'transferReceipt' | 'finalizedBlock'
+    > | null = null,
   ) {
     this.prisma = new PrismaClient({
       datasourceUrl: environment.DATABASE_URL,
@@ -216,7 +225,129 @@ export class RampService implements OnModuleDestroy {
     };
   }
 
+  /** Polls open orders every minute (ADR-0032: no webhooks). */
+  start(): void {
+    if (!this.provider) return;
+    const tick = () => {
+      this.running ??= this.sweepOnce()
+        .catch(() => undefined)
+        .finally(() => (this.running = undefined));
+    };
+    tick();
+    this.timer ??= setInterval(tick, MINUTE);
+  }
+
+  async sweepOnce(now = new Date()): Promise<void> {
+    const provider = this.provider;
+    if (!provider) return;
+    const open = await this.prisma.rampOrder.findMany({
+      where: {
+        provider: provider.name,
+        status: { in: ['AWAITING_FIAT', 'PROCESSING'] },
+      },
+      orderBy: { confirmedAt: 'asc' },
+      take: 100,
+    });
+    for (const order of open) {
+      try {
+        await this.advance(provider, order, now);
+      } catch {
+        // One provider or RPC error must not stop the rest; the next tick retries.
+      }
+    }
+  }
+
+  private async advance(provider: RampProvider, order: RampOrder, now: Date) {
+    const set = (data: Prisma.RampOrderUpdateManyMutationInput) =>
+      // Guarded on the status read, so a concurrent sweep cannot move it twice.
+      this.prisma.rampOrder.updateMany({
+        where: { id: order.id, status: order.status },
+        data,
+      });
+    if (!order.providerOrderId) {
+      // The hold was taken but the provider call never finished: nobody saw payment instructions.
+      if (now.getTime() - order.confirmedAt!.getTime() > 10 * MINUTE)
+        await set({ status: 'FAILED', failureCode: 'PROVIDER_UNCONFIRMED' });
+      return;
+    }
+    const reported = await provider.getOrder({
+      providerOrderId: order.providerOrderId,
+      confirmedAt: order.confirmedAt!,
+    });
+    if (reported.status === 'FAILED' || reported.status === 'EXPIRED') {
+      await set({
+        status: reported.status,
+        failureCode: 'PROVIDER_' + reported.status,
+      });
+      return;
+    }
+    if (reported.status !== 'COMPLETED' || !reported.txHash) {
+      if (reported.status !== order.status)
+        await set({
+          status:
+            reported.status === 'AWAITING_FIAT'
+              ? 'AWAITING_FIAT'
+              : 'PROCESSING',
+        });
+      return;
+    }
+    const evidence = await this.evidence(provider, order, reported.txHash);
+    if (evidence === 'WAIT') {
+      if (order.status !== 'PROCESSING') await set({ status: 'PROCESSING' });
+      return;
+    }
+    try {
+      await set(
+        evidence === 'DELIVERED'
+          ? { status: 'DELIVERED', txHash: reported.txHash.toLowerCase() }
+          : {
+              status: 'MISMATCH',
+              failureCode: evidence,
+              txHash: reported.txHash.toLowerCase(),
+            },
+      );
+    } catch (error) {
+      // txHash is unique: one transfer can never prove two orders.
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      )
+        await set({ status: 'MISMATCH', failureCode: 'TX_ALREADY_USED' });
+      else throw error;
+    }
+  }
+
+  /** The provider's "completed" is a claim; only a finalized transfer into the vault proves it. */
+  private async evidence(
+    provider: RampProvider,
+    order: RampOrder,
+    txHash: string,
+  ): Promise<'DELIVERED' | 'WAIT' | 'WRONG_TRANSFER' | 'REVERTED'> {
+    // ponytail: the mock moves no money, so its only evidence is its own deterministic hash.
+    if (provider instanceof MockRampProvider)
+      return txHash === mockTxHash(order.providerOrderId!)
+        ? 'DELIVERED'
+        : 'WRONG_TRANSFER';
+    const token = this.environment.CELO_USDC_ADDRESS?.toLowerCase();
+    if (!this.chain || !token || !/^0x[0-9a-fA-F]{64}$/.test(txHash))
+      return 'WAIT';
+    const receipt = await this.chain.transferReceipt(txHash as Hex);
+    if (!receipt) return 'WAIT';
+    if (receipt.status !== 'success') return 'REVERTED';
+    if (receipt.blockNumber > (await this.chain.finalizedBlock()))
+      return 'WAIT';
+    const paid = receipt.logs.some(
+      (log) =>
+        log.address === token &&
+        log.to === order.destination &&
+        log.value.toString() === order.usdcAtomic.toFixed(),
+    );
+    return paid ? 'DELIVERED' : 'WRONG_TRANSFER';
+  }
+
   async onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+    await this.running;
     await this.prisma.$disconnect();
   }
 

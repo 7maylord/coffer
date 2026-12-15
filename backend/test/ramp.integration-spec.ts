@@ -7,6 +7,7 @@ import {
   RampService,
   type RampProvider,
 } from '../src/vault/ramp.js';
+import type { VaultChain } from '../src/vault/vault-chain.js';
 
 // ADR-0032: caps are what stop a stolen session turning the vault into a laundering pipe, and
 // the destination must be the business's own vault whatever the client asks for.
@@ -17,6 +18,7 @@ const services: RampService[] = [];
 const USDC = 1_000_000n;
 // 1,000 NGN in kobo buys 0.61875 USDC at the mock rate; 161,616.17 NGN buys 100 USDC.
 const NAIRA_FOR_100_USDC = 16_161_617n;
+const TOKEN = `0x${'c'.repeat(40)}`;
 
 afterAll(async () => {
   await Promise.all(services.map((s) => s.onModuleDestroy()));
@@ -27,10 +29,11 @@ afterAll(async () => {
 function setup(
   caps: { business: bigint; platform: bigint },
   provider?: (clock: () => Date) => RampProvider,
+  chain: ConstructorParameters<typeof RampService>[3] = null,
 ) {
   let now = new Date(
     Date.UTC(2100, 0, 1) +
-      Math.floor(Math.random() * 30_000) * 86_400_000 +
+      Math.floor(Math.random() * 1_000_000) * 86_400_000 +
       3_600_000,
   );
   const vaults = new Map<string, string>();
@@ -40,12 +43,14 @@ function setup(
       RAMP_PROVIDER: 'mock',
       RAMP_DAILY_CAP_ATOMIC: caps.business.toString(),
       RAMP_PLATFORM_DAILY_CAP_ATOMIC: caps.platform.toString(),
+      CELO_USDC_ADDRESS: TOKEN,
     }),
     {
       binding: async (org: string) =>
         vaults.has(org) ? ({ vaultAddress: vaults.get(org) } as never) : null,
     },
     (provider ?? ((clock) => new MockRampProvider(clock)))(() => now),
+    chain,
   );
   services.push(ramp);
   const business = async () => {
@@ -241,5 +246,177 @@ describe('naira on-ramp caps (ADR-0032)', () => {
         fiatAmountMinor: 100_000n,
       }),
     ).rejects.toThrow('not enabled');
+  });
+});
+
+/** A provider that says whatever the test tells it, with its own name so the sweep sees only its orders. */
+function scripted() {
+  const said: {
+    status: 'PROCESSING' | 'COMPLETED' | 'FAILED';
+    txHash?: string;
+  } = {
+    status: 'PROCESSING',
+  };
+  const mock = new MockRampProvider();
+  const name = `bank-${randomUUID()}`;
+  const provider = (clock: () => Date): RampProvider => {
+    const priced = new MockRampProvider(clock);
+    return {
+      name,
+      quote: (input) => priced.quote(input),
+      createOrder: (input) => mock.createOrder(input),
+      getOrder: async () => ({ ...said }),
+    };
+  };
+  return { said, provider };
+}
+
+const hash = () => `0x${randomUUID().replaceAll('-', '').repeat(2)}`;
+
+describe('naira on-ramp delivery (ADR-0032)', () => {
+  const receipts = new Map<
+    string,
+    Awaited<ReturnType<VaultChain['transferReceipt']>>
+  >();
+  let finalized = 100n;
+  const chain = {
+    transferReceipt: async (h: string) => receipts.get(h) ?? null,
+    finalizedBlock: async () => finalized,
+  };
+  const transfer = (
+    to: string,
+    value: bigint,
+    blockNumber = 90n,
+    address = TOKEN,
+  ) => ({
+    status: 'success' as const,
+    blockNumber,
+    from: `0x${'1'.repeat(40)}` as const,
+    to: address as `0x${string}`,
+    logs: [
+      {
+        address: address as `0x${string}`,
+        from: `0x${'1'.repeat(40)}` as const,
+        to: to as `0x${string}`,
+        value,
+      },
+    ],
+  });
+  const status = async (id: string) =>
+    (await prisma.rampOrder.findUniqueOrThrow({ where: { id } })).status;
+
+  it('delivers only on a finalized transfer of the order amount into the vault, and writes no ledger entry', async () => {
+    const s = scripted();
+    const t = setup(
+      { business: 1000n * USDC, platform: 10_000n * USDC },
+      s.provider,
+      chain,
+    );
+    const org = await t.business();
+    const placed = await t.order(org);
+    const tx = hash();
+    s.said.status = 'COMPLETED';
+    s.said.txHash = tx;
+    receipts.set(tx, transfer(org.vault, BigInt(placed.usdcAtomic), 150n));
+    await t.ramp.sweepOnce(t.now());
+    expect(await status(placed.id)).toBe('PROCESSING'); // not finalized yet
+    finalized = 200n;
+    await t.ramp.sweepOnce(t.now());
+    expect(await status(placed.id)).toBe('DELIVERED');
+    expect(
+      await prisma.journalTransaction.count({ where: { organizationId: org.id } }),
+    ).toBe(0);
+  });
+
+  it('flags a "completed" whose transfer paid another address, another amount or another token', async () => {
+    const s = scripted();
+    const t = setup(
+      { business: 1000n * USDC, platform: 10_000n * USDC },
+      s.provider,
+      chain,
+    );
+    const org = await t.business();
+    const cases = [
+      (amount: bigint) => transfer(`0x${'d'.repeat(40)}`, amount),
+      (amount: bigint) => transfer(org.vault, amount - 1n),
+      (amount: bigint) =>
+        transfer(org.vault, amount, 90n, `0x${'e'.repeat(40)}`),
+    ];
+    for (const make of cases) {
+      const placed = await t.order(org, 1_000_000n);
+      const tx = hash();
+      receipts.set(tx, make(BigInt(placed.usdcAtomic)));
+      s.said.status = 'COMPLETED';
+      s.said.txHash = tx;
+      await t.ramp.sweepOnce(t.now());
+      expect(
+        await prisma.rampOrder.findUniqueOrThrow({ where: { id: placed.id } }),
+      ).toMatchObject({
+        status: 'MISMATCH',
+        failureCode: 'WRONG_TRANSFER',
+      });
+    }
+  });
+
+  it('never lets one transfer prove two orders', async () => {
+    const s = scripted();
+    const t = setup(
+      { business: 1000n * USDC, platform: 10_000n * USDC },
+      s.provider,
+      chain,
+    );
+    const org = await t.business();
+    const first = await t.order(org, 1_000_000n);
+    const second = await t.order(org, 1_000_000n);
+    const tx = hash();
+    receipts.set(tx, transfer(org.vault, BigInt(first.usdcAtomic)));
+    s.said.status = 'COMPLETED';
+    s.said.txHash = tx;
+    await t.ramp.sweepOnce(t.now());
+    const rows = await prisma.rampOrder.findMany({
+      where: { id: { in: [first.id, second.id] } },
+    });
+    expect(rows.map((r) => r.status).sort()).toEqual(['DELIVERED', 'MISMATCH']);
+    expect(rows.find((r) => r.status === 'MISMATCH')?.failureCode).toBe(
+      'TX_ALREADY_USED',
+    );
+  });
+
+  it('records a provider failure, which frees the cap', async () => {
+    const s = scripted();
+    const t = setup(
+      { business: 150n * USDC, platform: 10_000n * USDC },
+      s.provider,
+      chain,
+    );
+    const org = await t.business();
+    const placed = await t.order(org);
+    s.said.status = 'FAILED';
+    await t.ramp.sweepOnce(t.now());
+    expect(await status(placed.id)).toBe('FAILED');
+    await expect(t.order(org)).resolves.toMatchObject({
+      status: 'AWAITING_FIAT',
+    });
+  });
+
+  it('walks the mock through to delivered with its own hash, and nothing else', async () => {
+    const name = `mock-${randomUUID()}`;
+    class NamedMock extends MockRampProvider {
+      override readonly name = name;
+    }
+    const t = setup(
+      { business: 1000n * USDC, platform: 10_000n * USDC },
+      (clock) => new NamedMock(clock),
+    );
+    const org = await t.business();
+    const placed = await t.order(org, 1_000_000n);
+    await t.ramp.sweepOnce(t.now());
+    expect(await status(placed.id)).toBe('AWAITING_FIAT');
+    t.advance(90_000);
+    await t.ramp.sweepOnce(t.now());
+    expect(await status(placed.id)).toBe('PROCESSING');
+    t.advance(60_000);
+    await t.ramp.sweepOnce(t.now());
+    expect(await status(placed.id)).toBe('DELIVERED');
   });
 });

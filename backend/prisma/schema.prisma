@@ -1383,7 +1383,8 @@ model RampOrder {
   confirmedAt     DateTime?
   instructions    Json?
   status          RampOrderStatus @default(QUOTED)
-  txHash          String?
+  /// Unique, so one transfer can never prove two orders.
+  txHash          String?         @unique
   failureCode     String?
   createdByUserId String          @db.Uuid
   createdAt       DateTime        @default(now())
