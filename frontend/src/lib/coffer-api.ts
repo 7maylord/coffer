@@ -1260,6 +1260,43 @@ export type WeeklyReport = NonNullable<
   z.infer<typeof weeklyReportSchema>["report"]
 >;
 export type VaultInvoice = z.infer<typeof vaultInvoiceSchema>;
+
+// ADR-0032: naira on-ramp into the bound vault.
+const rampOrderSchema = z
+  .object({
+    id: z.string().uuid(),
+    provider: z.string(),
+    status: z.enum([
+      "QUOTED",
+      "AWAITING_FIAT",
+      "PROCESSING",
+      "DELIVERED",
+      "FAILED",
+      "EXPIRED",
+      "MISMATCH",
+    ]),
+    fiatCurrency: z.literal("NGN"),
+    fiatAmountMinor: z.string().regex(/^\d+$/),
+    usdcAtomic: z.string().regex(/^\d+$/),
+    destination: evmAddressSchema,
+    quoteExpiresAt: z.string().datetime(),
+    confirmedAt: z.string().datetime().nullable(),
+    instructions: z.record(z.string(), z.string()).nullable(),
+    txHash: z.string().nullable(),
+    failureCode: z.string().nullable(),
+  })
+  .strict();
+const rampOrdersSchema = z
+  .object({
+    provider: z.string(),
+    dailyCapAtomic: z.string().regex(/^\d+$/),
+    usedTodayAtomic: z.string().regex(/^\d+$/),
+    remainingTodayAtomic: z.string().regex(/^\d+$/),
+    orders: z.array(rampOrderSchema),
+  })
+  .strict();
+export type RampOrder = z.infer<typeof rampOrderSchema>;
+export type RampOrders = z.infer<typeof rampOrdersSchema>;
 export type PayableInvoice = z.infer<typeof payableInvoiceSchema>;
 export type CreateBillInput = {
   vendorRef: string;
@@ -1910,6 +1947,28 @@ export const cofferApi = {
       `/v1/orgs/${encodeURIComponent(organizationId)}/vault/bills/${encodeURIComponent(billId)}/reconcile`,
       queuedSchema,
       { method: "POST" },
+      true,
+    ),
+  rampOrders: (organizationId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/vault/ramp/orders`,
+      rampOrdersSchema,
+    ),
+  rampQuote: (organizationId: string, fiatAmountMinor: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/vault/ramp/quotes`,
+      rampOrderSchema,
+      {
+        method: "POST",
+        body: JSON.stringify({ fiatCurrency: "NGN", fiatAmountMinor }),
+      },
+      true,
+    ),
+  rampOrder: (organizationId: string, quoteId: string) =>
+    request(
+      `/v1/orgs/${encodeURIComponent(organizationId)}/vault/ramp/orders`,
+      rampOrderSchema,
+      { method: "POST", body: JSON.stringify({ quoteId }) },
       true,
     ),
 };

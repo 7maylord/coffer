@@ -10,6 +10,7 @@ import {
 import { useAuth } from "@/components/auth/auth-provider";
 import { Icon } from "@/components/coffer/icon";
 import { StateToast } from "@/components/ui/state-toast";
+import { RampPanel } from "@/components/vault/ramp-panel";
 import { formatAtomic, parseAtomic } from "@/lib/atomic";
 import {
   ApiError,
@@ -189,6 +190,12 @@ export function AuthenticatedBills() {
             symbol={symbol}
             run={run}
           />
+          {organizationId && (
+            <RampPanel
+              organizationId={organizationId}
+              canManage={canManageVault(role)}
+            />
+          )}
           {canWriteBills(role) && (
             <BillForm
               organizationId={organizationId}
@@ -984,7 +991,9 @@ function PayeesTable({
                     </>
                   )}
                   {payee.screening.map((finding) => (
-                    <span key={`${finding.level}:${finding.counterparty ?? ""}`}>
+                    <span
+                      key={`${finding.level}:${finding.counterparty ?? ""}`}
+                    >
                       <br />
                       <span className="badge danger">
                         {finding.level === "STOP"
