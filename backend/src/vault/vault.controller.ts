@@ -35,6 +35,7 @@ import {
 import { InvoiceError } from '../invoices/invoice.types.js';
 import { InvoiceService } from '../invoices/invoice.service.js';
 import type { Address } from './vault-chain.js';
+import { RampService } from './ramp.js';
 import { VaultService } from './vault.service.js';
 
 const address = z
@@ -66,6 +67,17 @@ const billSchema = z
 const confirmSchema = z
   .object({ note: z.string().trim().min(10).max(500) })
   .strict();
+const quoteSchema = z
+  .object({
+    fiatCurrency: z.literal('NGN'),
+    // Kobo: 1,000 to 10,000,000 naira.
+    fiatAmountMinor: z
+      .string()
+      .regex(/^[1-9][0-9]{0,10}$/)
+      .transform((value) => BigInt(value))
+      .refine((value) => value >= 100_000n && value <= 1_000_000_000n),
+  })
+  .strict();
 const uuid = z.string().uuid();
 const idempotencyKey = z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/);
 const csrfHeader = { name: 'X-CSRF-Token', required: true } as const;
@@ -75,7 +87,49 @@ const csrfHeader = { name: 'X-CSRF-Token', required: true } as const;
 @UseGuards(SessionGuard, CsrfGuard, OrganizationPermissionGuard)
 @Controller('v1/orgs/:orgId/vault')
 export class VaultController {
-  constructor(@Inject(VaultService) private readonly vaults: VaultService) {}
+  constructor(
+    @Inject(VaultService) private readonly vaults: VaultService,
+    @Inject(RampService) private readonly ramp: RampService,
+  ) {}
+
+  @Post('ramp/quotes')
+  @RequireOrganizationPermission('vault:manage')
+  @ApiHeader(csrfHeader)
+  @ApiParam({ name: 'orgId', type: String })
+  @ApiOperation({
+    summary: 'Quote naira into USDC for the bound vault (ADR-0032)',
+  })
+  rampQuote(
+    @Req() request: AuthenticatedRequest,
+    @Param('orgId') organizationId: string,
+    @Body() body: unknown,
+  ) {
+    return this.ramp.quote(
+      parse(uuid, organizationId),
+      requestPrincipal(request).userId,
+      parse(quoteSchema, body),
+    );
+  }
+
+  @Post('ramp/orders')
+  @RequireOrganizationPermission('vault:manage')
+  @ApiHeader(csrfHeader)
+  @ApiParam({ name: 'orgId', type: String })
+  @ApiOperation({ summary: 'Confirm a quote within the daily on-ramp caps' })
+  rampOrder(@Param('orgId') organizationId: string, @Body() body: unknown) {
+    return this.ramp.confirm(
+      parse(uuid, organizationId),
+      parse(z.object({ quoteId: uuid }).strict(), body).quoteId,
+    );
+  }
+
+  @Get('ramp/orders')
+  @RequireOrganizationPermission('vault:read')
+  @ApiParam({ name: 'orgId', type: String })
+  @ApiOperation({ summary: "On-ramp orders and today's remaining cap" })
+  rampOrders(@Param('orgId') organizationId: string) {
+    return this.ramp.orders(parse(uuid, organizationId));
+  }
 
   @Get()
   @RequireOrganizationPermission('vault:read')
@@ -109,7 +163,9 @@ export class VaultController {
   @Get('payees')
   @RequireOrganizationPermission('vault:read')
   @ApiParam({ name: 'orgId', type: String })
-  @ApiOperation({ summary: 'Payees, their pinning status and open sanctions findings' })
+  @ApiOperation({
+    summary: 'Payees, their pinning status and open sanctions findings',
+  })
   payees(@Param('orgId') organizationId: string) {
     return this.vaults.payees(parse(uuid, organizationId));
   }
@@ -189,7 +245,9 @@ export class VaultController {
   })
   // ADR-0028: one image, at most 4 MB, held in memory only and never stored.
   @UseInterceptors(
-    FileInterceptor('image', { limits: { fileSize: 4 * 1024 * 1024, files: 1 } }),
+    FileInterceptor('image', {
+      limits: { fileSize: 4 * 1024 * 1024, files: 1 },
+    }),
   )
   readBill(
     @Req() request: AuthenticatedRequest,

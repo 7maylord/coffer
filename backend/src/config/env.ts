@@ -122,6 +122,10 @@ const envSchema = z
     GAS_USDC_TOPUP_ATOMIC: wei('500000'),
     GAS_USDC_ORG_DAILY_CAP_ATOMIC: wei('2000000'),
     GAS_USDC_DAILY_CAP_ATOMIC: wei('20000000'),
+    // ADR-0032: naira on-ramp into the pay vault; caps are USDC atomic units per UTC day.
+    RAMP_PROVIDER: z.enum(['off', 'mock']).default('off'),
+    RAMP_DAILY_CAP_ATOMIC: wei('1000000000'),
+    RAMP_PLATFORM_DAILY_CAP_ATOMIC: wei('10000000000'),
     // ADR-0026: Chainalysis Sanctions Oracle, read-only on Celo mainnet (not deployed on Sepolia).
     SANCTIONS_ORACLE_RPC_URL: serviceUrl(['https:', 'http:']).default(
       'https://forno.celo.org',
@@ -203,6 +207,13 @@ const envSchema = z
         path: ['GAS_TOPUP_WEI'],
         message:
           'Gas settings need min < top-up <= per-business daily cap <= global daily cap',
+      });
+    }
+    if (value.RAMP_DAILY_CAP_ATOMIC > value.RAMP_PLATFORM_DAILY_CAP_ATOMIC) {
+      context.addIssue({
+        code: 'custom',
+        path: ['RAMP_DAILY_CAP_ATOMIC'],
+        message: 'A business on-ramp cap cannot exceed the platform cap',
       });
     }
     if (

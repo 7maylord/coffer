@@ -13,6 +13,7 @@ import { TreasuryModule } from '../treasury/treasury.module.js';
 import { AGENT_SIGNER, LocalKeystoreSigner } from './agent-keys.js';
 import { AgentNonces } from './agent-nonce.js';
 import { GasTopUps } from './gas-topup.js';
+import { MockRampProvider, RAMP_PROVIDER, RampService } from './ramp.js';
 import { PrismaVaultStore } from './prisma-vault.store.js';
 import {
   PayeeScreening,
@@ -79,6 +80,13 @@ import { VAULT_STORE } from './vault.types.js';
     PayeeScreening,
     VaultService,
     VaultOutboxProcessor,
+    {
+      provide: RAMP_PROVIDER,
+      inject: [APP_ENVIRONMENT],
+      useFactory: (env: AppEnvironment) =>
+        env.RAMP_PROVIDER === 'mock' ? new MockRampProvider() : null,
+    },
+    RampService,
   ],
   exports: [VaultOutboxProcessor, VaultService, VAULT_CHAIN, AGENT_SIGNER],
 })

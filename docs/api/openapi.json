@@ -7725,6 +7725,107 @@
         ]
       }
     },
+    "/v1/orgs/{orgId}/vault/ramp/quotes": {
+      "post": {
+        "operationId": "Vault.rampQuote",
+        "parameters": [
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Quote naira into USDC for the bound vault (ADR-0032)",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
+    "/v1/orgs/{orgId}/vault/ramp/orders": {
+      "post": {
+        "operationId": "Vault.rampOrder",
+        "parameters": [
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "Confirm a quote within the daily on-ramp caps",
+        "tags": [
+          "vault"
+        ]
+      },
+      "get": {
+        "operationId": "Vault.rampOrders",
+        "parameters": [
+          {
+            "name": "orgId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "summary": "On-ramp orders and today's remaining cap",
+        "tags": [
+          "vault"
+        ]
+      }
+    },
     "/v1/orgs/{orgId}/vault": {
       "get": {
         "operationId": "Vault.overview",

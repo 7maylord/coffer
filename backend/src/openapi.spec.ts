@@ -103,6 +103,8 @@ describe('generated OpenAPI', () => {
       '/v1/orgs/{orgId}/vault/invoices/{vaultInvoiceId}/reconcile',
       '/v1/orgs/{orgId}/vault/payees',
       '/v1/orgs/{orgId}/vault/payees/{payeeId}/confirm-address',
+      '/v1/orgs/{orgId}/vault/ramp/orders',
+      '/v1/orgs/{orgId}/vault/ramp/quotes',
       '/v1/public/invoices/{publicToken}',
       '/v1/public/invoices/{publicToken}/payments',
       '/v1/public/invoices/{publicToken}/payments/{paymentId}',
